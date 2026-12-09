@@ -85,7 +85,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -124,11 +126,30 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                BgPlayerApp(
-                    controller = mediaController,
-                    onPlayUri = { uri, title, startPosMs -> playUri(uri, title, startPosMs) },
-                    onMinimizeToBackground = { moveTaskToBack(true) }
-                )
+                var showSplash by remember { mutableStateOf(intent?.action != Intent.ACTION_VIEW) }
+
+                LaunchedEffect(Unit) {
+                    if (showSplash) {
+                        delay(1500)
+                        showSplash = false
+                    }
+                }
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    BgPlayerApp(
+                        controller = mediaController,
+                        onPlayUri = { uri, title, startPosMs -> playUri(uri, title, startPosMs) },
+                        onMinimizeToBackground = { moveTaskToBack(true) }
+                    )
+                    if (showSplash) {
+                        androidx.compose.foundation.Image(
+                            painter = painterResource(id = R.drawable.splash_bg),
+                            contentDescription = "Splash Screen",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
             }
         }
     }
@@ -573,15 +594,13 @@ fun BgPlayerApp(
                 }
 
                 if (!isFullscreen) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color(0xFF1A1A1A))
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = currentTitle ?: "Playing Video",
                             style = MaterialTheme.typography.titleSmall,
@@ -592,10 +611,17 @@ fun BgPlayerApp(
                         Text(
                             text = if (isPlaying) "Playing (background enabled)" else "Paused",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFAAAAAA)
+                            color = Color(0xFFAAAAAA),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Box {
                             TextButton(onClick = { speedMenuExpanded = true }) {
                                 Text(
@@ -629,17 +655,6 @@ fun BgPlayerApp(
                                 imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
                                 contentDescription = if (isMuted) "Unmute" else "Mute",
                                 tint = if (isMuted) MaterialTheme.colorScheme.error else Color.White
-                            )
-                        }
-                        IconButton(onClick = {
-                            val nextLoop = !isLooping
-                            controller.repeatMode = if (nextLoop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-                            isLooping = nextLoop
-                        }) {
-                            Icon(
-                                imageVector = if (isLooping) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                                contentDescription = if (isLooping) "Loop On" else "Loop Off",
-                                tint = if (isLooping) MaterialTheme.colorScheme.primary else Color.White
                             )
                         }
                         IconButton(onClick = {
