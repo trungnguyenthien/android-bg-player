@@ -830,6 +830,13 @@ fun BgPlayerApp(
                                 playerView.findViewById<android.view.View>(
                                     androidx.media3.ui.R.id.exo_settings
                                 )?.visibility = android.view.View.GONE
+                                playerView.findViewById<androidx.media3.ui.DefaultTimeBar>(
+                                    androidx.media3.ui.R.id.exo_progress
+                                )?.apply {
+                                    setPlayedColor(0xFFFF4D29.toInt())
+                                    setScrubberColor(0xFFFF4D29.toInt())
+                                    setUnplayedColor(0xFF3A3D4D.toInt())
+                                }
                             } else {
                                 playerView.hideController()
                             }
@@ -968,7 +975,7 @@ fun BgPlayerApp(
                     }
                     val maxDur = totalDurMs.coerceAtLeast(1L).toFloat()
                     val displayPos = if (isDraggingSlider) sliderPosMs.toLong() else currentPosMs
-                    val blue = MaterialTheme.colorScheme.tertiary
+                    val playedColor = MaterialTheme.colorScheme.primary
                     Slider(
                         value = (if (isDraggingSlider) sliderPosMs else currentPosMs.toFloat()).coerceIn(0f, maxDur),
                         onValueChange = {
@@ -986,7 +993,7 @@ fun BgPlayerApp(
                                 modifier = Modifier
                                     .size(12.dp)
                                     .clip(androidx.compose.foundation.shape.CircleShape)
-                                    .background(blue)
+                                    .background(playedColor)
                             )
                         },
                         track = { sliderState ->
@@ -1004,7 +1011,7 @@ fun BgPlayerApp(
                                     modifier = Modifier
                                         .fillMaxWidth(fraction)
                                         .height(2.dp)
-                                        .background(blue)
+                                        .background(playedColor)
                                 )
                             }
                         },
