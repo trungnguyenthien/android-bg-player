@@ -45,6 +45,10 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Brightness6
@@ -98,6 +102,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -280,13 +285,13 @@ fun BgPlayerApp(
     var speedMenuExpanded by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf<String?>(null) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
-    var isFullscreen by remember { mutableStateOf(false) }
+    var isFullscreen by rememberSaveable { mutableStateOf(false) }
     var isLooping by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(false) }
     var videoAspectRatio by remember { mutableStateOf(16f / 9f) }
     var isPortraitVideo by remember { mutableStateOf(false) }
-    var isGridView by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableStateOf(0) }
+    var isGridView by rememberSaveable { mutableStateOf(false) }
+    var selectedTab by rememberSaveable { mutableStateOf(0) }
     var historyEntries by remember { mutableStateOf(historyStore.getHistory()) }
     var addedVideos by remember { mutableStateOf(libraryStore.getVideos()) }
     var addedFolders by remember { mutableStateOf(libraryStore.getFolders()) }
@@ -321,6 +326,10 @@ fun BgPlayerApp(
 
     BackHandler(enabled = isFullscreen) {
         isFullscreen = false
+    }
+
+    BackHandler(enabled = !isFullscreen && selectedTab == 2 && selectedFolder != null) {
+        selectedFolder = null
     }
 
     LaunchedEffect(isFullscreen, isPortraitVideo) {
@@ -473,7 +482,7 @@ fun BgPlayerApp(
                         navigationIcon = {
                             IconButton(onClick = { selectedFolder = null }) {
                                 Icon(
-                                    imageVector = Icons.Default.ArrowBack,
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = "Back to folders",
                                     tint = Color.White
                                 )
@@ -486,7 +495,7 @@ fun BgPlayerApp(
                         actions = {
                             IconButton(onClick = { isGridView = !isGridView }) {
                                 Icon(
-                                    imageVector = if (isGridView) Icons.Default.ViewList else Icons.Default.GridView,
+                                    imageVector = if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
                                     contentDescription = if (isGridView) "Switch to list" else "Switch to grid",
                                     tint = MaterialTheme.colorScheme.secondary
                                 )
@@ -804,7 +813,7 @@ fun BgPlayerApp(
                                     val pct = label.removePrefix("VOLUME:")
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
-                                            imageVector = if (pct == "0%") Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                            imageVector = if (pct == "0%") Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                                             contentDescription = null,
                                             tint = Color.White,
                                             modifier = Modifier.size(20.dp)
@@ -890,7 +899,7 @@ fun BgPlayerApp(
                             isMuted = nextMuted
                         }) {
                             Icon(
-                                imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                                 contentDescription = if (isMuted) "Unmute" else "Mute",
                                 tint = if (isMuted) MaterialTheme.colorScheme.error else Color.White
                             )
@@ -965,7 +974,7 @@ fun BgPlayerApp(
                             }
                             IconButton(onClick = { isGridView = !isGridView }) {
                                 Icon(
-                                    imageVector = if (isGridView) Icons.Default.ViewList else Icons.Default.GridView,
+                                    imageVector = if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
                                     contentDescription = if (isGridView) "Switch to list" else "Switch to grid",
                                     tint = MaterialTheme.colorScheme.secondary
                                 )
