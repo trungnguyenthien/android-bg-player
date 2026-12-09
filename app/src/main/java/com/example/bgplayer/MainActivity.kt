@@ -358,6 +358,11 @@ fun BgPlayerApp(
         playerViewModel.requestPlay(uri, title, onPlayUri)
     }
 
+    fun resumeWithRewind(c: MediaController) {
+        c.seekTo((c.currentPosition - 1000L).coerceAtLeast(0L))
+        c.play()
+    }
+
     LaunchedEffect(controller, selectedTab, isFullscreen) {
         while (controller != null && selectedTab == 0) {
             if (!isDraggingSlider) {
@@ -368,9 +373,7 @@ fun BgPlayerApp(
         }
     }
 
-    LaunchedEffect(isFullscreen) {
-        if (isFullscreen) showFullscreenControls = true
-    }
+    LaunchedEffect(isFullscreen) { if (isFullscreen) showFullscreenControls = true }
 
     LaunchedEffect(isFullscreen, showFullscreenControls, isDraggingSlider, isPlaying) {
         if (isFullscreen && showFullscreenControls && !isDraggingSlider) {
@@ -414,7 +417,8 @@ fun BgPlayerApp(
         insetsController.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (isFullscreen) {
-            insetsController.hide(WindowInsetsCompat.Type.systemBars())
+            insetsController.hide(WindowInsetsCompat.Type.statusBars())
+            insetsController.show(WindowInsetsCompat.Type.navigationBars())
             activity.requestedOrientation =
                     if (isPortraitVideo) {
                         ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
@@ -739,7 +743,10 @@ fun BgPlayerApp(
                     Box(
                             modifier =
                                     if (isFullscreen) {
-                                        Modifier.fillMaxSize().background(Color.Black)
+                                        Modifier.fillMaxSize()
+                                                .background(Color(0xFF1E1E24))
+                                                .background(Color(0xFF2D2D2D))
+                                                .padding(vertical = 20.dp)
                                     } else {
                                         Modifier.fillMaxWidth().weight(1f).background(Color.Black)
                                     },
@@ -771,11 +778,14 @@ fun BgPlayerApp(
                                                                                                 width /
                                                                                                 3f)
                                                                 if (inCenterThird) {
-                                                                    if (controller.isPlaying)
-                                                                            controller.pause()
-                                                                    else controller.play()
+                                                                    if (controller.isPlaying) {
+                                                                        controller.pause()
+                                                                    } else {
+                                                                        resumeWithRewind(controller)
+                                                                    }
                                                                     if (currentIsFullscreen) {
-                                                                        showFullscreenControls = true
+                                                                        showFullscreenControls =
+                                                                                true
                                                                     }
                                                                 } else if (currentIsFullscreen) {
                                                                     showFullscreenControls =
@@ -1090,7 +1100,7 @@ fun BgPlayerApp(
                                                                     .CircleShape
                                                     )
                                                     .background(Color.Black.copy(alpha = 0.6f))
-                                                    .clickable { controller.play() },
+                                                    .clickable { resumeWithRewind(controller) },
                                     contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -1430,6 +1440,12 @@ fun BgPlayerApp(
                         Column(
                                 modifier =
                                         Modifier.fillMaxWidth()
+                                                .clip(
+                                                        RoundedCornerShape(
+                                                                topStart = 16.dp,
+                                                                topEnd = 16.dp
+                                                        )
+                                                )
                                                 .background(MaterialTheme.colorScheme.surface)
                                                 .padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
