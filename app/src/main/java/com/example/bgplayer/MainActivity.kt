@@ -32,7 +32,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -743,15 +746,17 @@ fun BgPlayerApp(
                     Box(
                             modifier =
                                     if (isFullscreen) {
-                                        Modifier.fillMaxSize()
-                                                .background(Color(0xFF1E1E24))
-                                                .background(Color(0xFF2D2D2D))
-                                                .padding(vertical = 20.dp)
+                                        Modifier.fillMaxSize().background(Color.Black)
                                     } else {
                                         Modifier.fillMaxWidth().weight(1f).background(Color.Black)
                                     },
                             contentAlignment = Alignment.Center
                     ) {
+                        val fullscreenBarHeight =
+                                WindowInsets.statusBars
+                                        .asPaddingValues()
+                                        .calculateTopPadding()
+                                        .coerceAtLeast(24.dp)
                         AndroidView(
                                 factory = { ctx ->
                                     PlayerView(ctx).apply {
@@ -1087,8 +1092,31 @@ fun BgPlayerApp(
                                         playerView.player = controller
                                     }
                                 },
-                                modifier = Modifier.fillMaxSize()
+                                modifier =
+                                        Modifier.fillMaxSize().then(
+                                                if (isFullscreen)
+                                                        Modifier.padding(
+                                                                vertical = fullscreenBarHeight
+                                                        )
+                                                else Modifier
+                                        )
                         )
+                        if (isFullscreen) {
+                            Box(
+                                    modifier =
+                                            Modifier.align(Alignment.TopCenter)
+                                                    .fillMaxWidth()
+                                                    .height(fullscreenBarHeight)
+                                                    .background(Color(0xFF1B1B1B))
+                            )
+                            Box(
+                                    modifier =
+                                            Modifier.align(Alignment.BottomCenter)
+                                                    .fillMaxWidth()
+                                                    .height(fullscreenBarHeight)
+                                                    .background(Color(0xFF1B1B1B))
+                            )
+                        }
 
                         if (!isPlaying) {
                             Box(
