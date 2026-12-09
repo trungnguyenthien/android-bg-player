@@ -43,8 +43,11 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Headphones
@@ -71,6 +74,9 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -259,6 +265,7 @@ fun BgPlayerApp(
 ) {
     val context = LocalContext.current
     val historyStore = remember { PlaybackHistoryStore(context) }
+    val libraryStore = remember { LibraryStore(context) }
 
     var isPlaying by remember { mutableStateOf(false) }
     var currentTitle by remember { mutableStateOf<String?>(null) }
@@ -275,6 +282,10 @@ fun BgPlayerApp(
     var isGridView by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(0) }
     var historyEntries by remember { mutableStateOf(historyStore.getHistory()) }
+    var addedVideos by remember { mutableStateOf(libraryStore.getVideos()) }
+    var addedFolders by remember { mutableStateOf(libraryStore.getFolders()) }
+    var selectedFolder by remember { mutableStateOf<AddedFolderEntry?>(null) }
+    var folderVideos by remember { mutableStateOf<List<AddedVideoEntry>>(emptyList()) }
 
     fun saveCurrentProgress() {
         val c = controller ?: return
@@ -414,7 +425,26 @@ fun BgPlayerApp(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            onPlayUri(it, it.lastPathSegment ?: "Selected Video", 0L)
+            val name = resolveUriDisplayName(context, it)
+            libraryStore.addVideo(it.toString(), name)
+            addedVideos = libraryStore.getVideos()
+            onPlayUri(it, name, 0L)
+        }
+    }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri: Uri? ->
+        treeUri?.let {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    it,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val name = it.lastPathSegment?.substringAfterLast(':') ?: "Folder"
+            libraryStore.addFolder(it.toString(), name)
+            addedFolders = libraryStore.getFolders()
         }
     }
 
@@ -439,13 +469,59 @@ fun BgPlayerApp(
                 )
             }
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (!isFullscreen) {
+                val yellow = MaterialTheme.colorScheme.secondary
+                val itemColors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = yellow,
+                    selectedTextColor = yellow,
+                    unselectedIconColor = yellow.copy(alpha = 0.55f),
+                    unselectedTextColor = yellow.copy(alpha = 0.55f),
+                    indicatorColor = yellow.copy(alpha = 0.16f)
+                )
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
+                        label = { Text("Player") },
+                        colors = itemColors
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        icon = { Icon(Icons.Default.Movie, contentDescription = null) },
+                        label = { Text("Video") },
+                        colors = itemColors
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        icon = { Icon(Icons.Default.Folder, contentDescription = null) },
+                        label = { Text("Folder") },
+                        colors = itemColors
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 3,
+                        onClick = {
+                            historyEntries = historyStore.getHistory()
+                            selectedTab = 3
+                        },
+                        icon = { Icon(Icons.Default.History, contentDescription = null) },
+                        label = { Text("History") },
+                        colors = itemColors
+                    )
+                }
+            }
+        }
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(if (isFullscreen) androidx.compose.foundation.layout.PaddingValues(0.dp) else innerPadding)
         ) {
+            if (selectedTab == 0) {
             if (hasMediaItem && controller != null) {
                 Box(
                     modifier = if (isFullscreen) {
@@ -804,167 +880,205 @@ fun BgPlayerApp(
                     }
                 }
                 }
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No video playing. Pick a video from Video, Folder, or History.",
+                        color = Color(0xFF999999),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
             }
 
-            if (!isFullscreen) {
+            if (!isFullscreen && selectedTab != 0) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(16.dp)
             ) {
-                TabRow(
-                    selectedTabIndex = selectedTab,
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.primary
-                ) {
-                    Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = { Text("Videos") },
-                        icon = { Icon(Icons.Default.Movie, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                    )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = {
-                            historyEntries = historyStore.getHistory()
-                            selectedTab = 1
-                        },
-                        text = { Text("History") },
-                        icon = { Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                if (selectedTab == 0) {
-                if (!hasVideoPermission) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1C1E)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
+                when (selectedTab) {
+                    1 -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilledTonalButton(
+                                onClick = { filePickerLauncher.launch(arrayOf("video/*")) },
+                                colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                                    contentColor = MaterialTheme.colorScheme.primary
+                                )
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Add Video")
+                            }
+                            IconButton(onClick = { isGridView = !isGridView }) {
+                                Icon(
+                                    imageVector = if (isGridView) Icons.Default.ViewList else Icons.Default.GridView,
+                                    contentDescription = if (isGridView) "Switch to list" else "Switch to grid",
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        if (addedVideos.isEmpty()) {
                             Text(
-                                text = "Grant video permission to list movies stored on your device, or use 'Pick File' above.",
-                                color = Color(0xFFCCCCCC),
+                                text = "No videos added yet. Tap 'Add Video' to add local video files.",
+                                color = Color(0xFF999999),
                                 style = MaterialTheme.typography.bodyMedium
                             )
-                            Spacer(Modifier.height(10.dp))
-                            Button(onClick = { videoPermissionLauncher.launch(videoPermission) }) {
-                                Text("Allow Video Access")
-                            }
-                        }
-                    }
-                } else if (localVideos.isEmpty()) {
-                    Text(
-                        text = "No local video files found. Tap 'Pick File' to open any video.",
-                        color = Color(0xFF999999),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        IconButton(onClick = { isGridView = !isGridView }) {
-                            Icon(
-                                imageVector = if (isGridView) Icons.Default.ViewList else Icons.Default.GridView,
-                                contentDescription = if (isGridView) "Switch to list" else "Switch to grid",
-                                tint = MaterialTheme.colorScheme.secondary
+                        } else {
+                            VideoCollectionView(
+                                videos = addedVideos,
+                                isGridView = isGridView,
+                                onPlay = { entry ->
+                                    selectedTab = 0
+                                    onPlayUri(Uri.parse(entry.uriString), entry.title, 0L)
+                                },
+                                onRemove = { entry ->
+                                    libraryStore.removeVideo(entry.uriString)
+                                    addedVideos = libraryStore.getVideos()
+                                }
                             )
                         }
                     }
-
-                    if (isGridView) {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            gridItems(localVideos, key = { it.uri.toString() }) { video ->
-                                Card(
-                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF181A24)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { onPlayUri(video.uri, video.title, 0L) }
+                    2 -> {
+                        val activeFolder = selectedFolder
+                        if (activeFolder == null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Start,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilledTonalButton(
+                                    onClick = { folderPickerLauncher.launch(null) },
+                                    colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f),
+                                        contentColor = MaterialTheme.colorScheme.secondary
+                                    )
                                 ) {
-                                    Column {
-                                        Box(
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Add Folder")
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            if (addedFolders.isEmpty()) {
+                                Text(
+                                    text = "No folders added yet. Tap 'Add Folder' to pick a folder.",
+                                    color = Color(0xFF999999),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            } else {
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(addedFolders, key = { it.treeUriString }) { folder ->
+                                        Card(
+                                            colors = CardDefaults.cardColors(containerColor = Color(0xFF181A24)),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .aspectRatio(16f / 9f)
-                                                .background(Color.Black)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    selectedFolder = folder
+                                                    folderVideos = LibraryStore.queryVideosInFolder(
+                                                        context,
+                                                        Uri.parse(folder.treeUriString)
+                                                    )
+                                                }
                                         ) {
-                                            VideoThumbnail(
-                                                uri = video.uri,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                            Text(
-                                                text = formatDuration(video.durationMs),
-                                                color = Color.White,
-                                                fontSize = 11.sp,
-                                                modifier = Modifier
-                                                    .align(Alignment.BottomEnd)
-                                                    .padding(4.dp)
-                                                    .clip(RoundedCornerShape(4.dp))
-                                                    .background(Color.Black.copy(alpha = 0.7f))
-                                                    .padding(horizontal = 5.dp, vertical = 2.dp)
-                                            )
+                                            Row(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Folder,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.secondary,
+                                                    modifier = Modifier.size(28.dp)
+                                                )
+                                                Spacer(Modifier.width(12.dp))
+                                                Text(
+                                                    text = folder.name,
+                                                    color = Color.White,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                IconButton(onClick = {
+                                                    libraryStore.removeFolder(folder.treeUriString)
+                                                    addedFolders = libraryStore.getFolders()
+                                                }) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Delete,
+                                                        contentDescription = "Remove folder",
+                                                        tint = Color(0xFF888888)
+                                                    )
+                                                }
+                                            }
                                         }
-                                        Text(
-                                            text = video.title,
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(8.dp)
-                                        )
                                     }
                                 }
                             }
-                        }
-                    } else {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(localVideos, key = { it.uri.toString() }) { video ->
-                                Card(
-                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF18181B)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { onPlayUri(video.uri, video.title, 0L) }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
+                                    IconButton(onClick = { selectedFolder = null }) {
                                         Icon(
-                                            imageVector = Icons.Default.Movie,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(28.dp)
+                                            imageVector = Icons.Default.ArrowBack,
+                                            contentDescription = "Back to folders",
+                                            tint = Color.White
                                         )
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = video.title,
-                                                color = Color.White,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = formatDuration(video.durationMs),
-                                                color = Color(0xFF999999),
-                                                style = MaterialTheme.typography.bodySmall
-                                            )
-                                        }
                                     }
+                                    Text(
+                                        text = activeFolder.name,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
+                                IconButton(onClick = { isGridView = !isGridView }) {
+                                    Icon(
+                                        imageVector = if (isGridView) Icons.Default.ViewList else Icons.Default.GridView,
+                                        contentDescription = if (isGridView) "Switch to list" else "Switch to grid",
+                                        tint = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            if (folderVideos.isEmpty()) {
+                                Text(
+                                    text = "No video files found in this folder.",
+                                    color = Color(0xFF999999),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            } else {
+                                VideoCollectionView(
+                                    videos = folderVideos,
+                                    isGridView = isGridView,
+                                    onPlay = { entry ->
+                                    selectedTab = 0
+                                    onPlayUri(Uri.parse(entry.uriString), entry.title, 0L)
+                                },
+                                    onRemove = null
+                                )
                             }
                         }
                     }
-                }
-                } else {
+                    else -> {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1002,6 +1116,7 @@ fun BgPlayerApp(
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
+                                            selectedTab = 0
                                             onPlayUri(
                                                 Uri.parse(entry.uriString),
                                                 entry.title,
@@ -1051,11 +1166,119 @@ fun BgPlayerApp(
                             }
                         }
                     }
+                    }
                 }
             }
             }
         }
     }
+}
+
+@Composable
+private fun VideoCollectionView(
+    videos: List<AddedVideoEntry>,
+    isGridView: Boolean,
+    onPlay: (AddedVideoEntry) -> Unit,
+    onRemove: ((AddedVideoEntry) -> Unit)?
+) {
+    if (isGridView) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            gridItems(videos, key = { it.uriString }) { video ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF181A24)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onPlay(video) }
+                ) {
+                    Column {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f)
+                                .background(Color.Black)
+                        ) {
+                            VideoThumbnail(
+                                uri = Uri.parse(video.uriString),
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Text(
+                            text = video.title,
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(videos, key = { it.uriString }) { video ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF181A24)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onPlay(video) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Movie,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = video.title,
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (onRemove != null) {
+                            IconButton(onClick = { onRemove(video) }) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Remove",
+                                    tint = Color(0xFF888888)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun resolveUriDisplayName(context: android.content.Context, uri: Uri): String {
+    if (uri.scheme == "content") {
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) {
+                            cursor.getString(idx)?.let { return it }
+                        }
+                    }
+                }
+        }
+    }
+    return uri.lastPathSegment ?: "Video"
 }
 
 @Composable
