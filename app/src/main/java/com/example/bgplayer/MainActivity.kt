@@ -597,8 +597,8 @@ fun BgPlayerApp(
                                 keepScreenOn = true
                                 player = controller
                                 playerViewRef = this
-                                setFullscreenButtonClickListener { isFull ->
-                                    isFullscreen = isFull
+                                setFullscreenButtonClickListener {
+                                    isFullscreen = !isFullscreen
                                 }
 
                                 val gestureDetector = GestureDetector(
