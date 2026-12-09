@@ -368,8 +368,12 @@ fun BgPlayerApp(
         }
     }
 
-    LaunchedEffect(isFullscreen, showFullscreenControls) {
-        if (isFullscreen && showFullscreenControls) {
+    LaunchedEffect(isFullscreen) {
+        if (isFullscreen) showFullscreenControls = true
+    }
+
+    LaunchedEffect(isFullscreen, showFullscreenControls, isDraggingSlider, isPlaying) {
+        if (isFullscreen && showFullscreenControls && !isDraggingSlider) {
             delay(1500)
             showFullscreenControls = false
         }
@@ -750,7 +754,7 @@ fun BgPlayerApp(
                                         player = controller
                                         playerViewRef = this
                                         setFullscreenButtonClickListener {
-                                            playerViewModel.setFullscreen(!isFullscreen)
+                                            playerViewModel.setFullscreen(!currentIsFullscreen)
                                         }
 
                                         val gestureDetector =
@@ -770,7 +774,10 @@ fun BgPlayerApp(
                                                                     if (controller.isPlaying)
                                                                             controller.pause()
                                                                     else controller.play()
-                                                                } else if (isFullscreen) {
+                                                                    if (currentIsFullscreen) {
+                                                                        showFullscreenControls = true
+                                                                    }
+                                                                } else if (currentIsFullscreen) {
                                                                     showFullscreenControls =
                                                                             !showFullscreenControls
                                                                 }
@@ -956,7 +963,7 @@ fun BgPlayerApp(
                                                         isDraggingSlider = true
                                                         sliderPosMs = seekTargetMs.toFloat()
                                                         currentPosMs = seekTargetMs
-                                                        if (isFullscreen) {
+                                                        if (currentIsFullscreen) {
                                                             showFullscreenControls = true
                                                             seekPreviewTargetMs = seekTargetMs
                                                         }
@@ -2258,5 +2265,4 @@ private fun formatDuration(durationMs: Long): String {
     } else {
         String.format("%02d:%02d", minutes, seconds)
     }
-}
 }
