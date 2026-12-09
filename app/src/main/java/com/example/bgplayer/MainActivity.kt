@@ -88,6 +88,8 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -300,6 +302,31 @@ fun BgPlayerApp(
     var renameTarget by remember { mutableStateOf<AddedVideoEntry?>(null) }
     var renameText by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<AddedVideoEntry?>(null) }
+    var resumePromptTarget by remember { mutableStateOf<HistoryEntry?>(null) }
+    var currentPosMs by remember { mutableStateOf(0L) }
+    var totalDurMs by remember { mutableStateOf(0L) }
+    var isDraggingSlider by remember { mutableStateOf(false) }
+    var sliderPosMs by remember { mutableStateOf(0f) }
+
+    fun requestPlay(uri: Uri, title: String) {
+        val existing = historyStore.getHistory().find { it.uriString == uri.toString() }
+        if (existing != null && existing.positionMs > 3000L) {
+            resumePromptTarget = existing.copy(title = title)
+        } else {
+            selectedTab = 0
+            onPlayUri(uri, title, 0L)
+        }
+    }
+
+    LaunchedEffect(controller, selectedTab, isFullscreen) {
+        while (controller != null && selectedTab == 0 && !isFullscreen) {
+            if (!isDraggingSlider) {
+                currentPosMs = controller.currentPosition.coerceAtLeast(0L)
+                totalDurMs = controller.duration.coerceAtLeast(0L)
+            }
+            delay(500)
+        }
+    }
 
     fun saveCurrentProgress() {
         val c = controller ?: return
@@ -910,7 +937,68 @@ fun BgPlayerApp(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
+                    val maxDur = totalDurMs.coerceAtLeast(1L).toFloat()
+                    val displayPos = if (isDraggingSlider) sliderPosMs.toLong() else currentPosMs
+                    val blue = MaterialTheme.colorScheme.tertiary
+                    Slider(
+                        value = (if (isDraggingSlider) sliderPosMs else currentPosMs.toFloat()).coerceIn(0f, maxDur),
+                        onValueChange = {
+                            isDraggingSlider = true
+                            sliderPosMs = it
+                        },
+                        onValueChangeFinished = {
+                            controller.seekTo(sliderPosMs.toLong())
+                            currentPosMs = sliderPosMs.toLong()
+                            isDraggingSlider = false
+                        },
+                        valueRange = 0f..maxDur,
+                        thumb = {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(blue)
+                            )
+                        },
+                        track = { sliderState ->
+                            val fraction = if (sliderState.valueRange.endInclusive > 0f) {
+                                (sliderState.value / sliderState.valueRange.endInclusive).coerceIn(0f, 1f)
+                            } else 0f
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(2.dp)
+                                    .clip(RoundedCornerShape(1.dp))
+                                    .background(Color(0xFF3A3D4D))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(fraction)
+                                        .height(2.dp)
+                                        .background(blue)
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(24.dp)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = formatDuration(displayPos),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFAAAAAA)
+                        )
+                        Text(
+                            text = formatDuration(totalDurMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFAAAAAA)
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1039,8 +1127,7 @@ fun BgPlayerApp(
                                 videos = addedVideos,
                                 isGridView = isGridView,
                                 onPlay = { entry ->
-                                    selectedTab = 0
-                                    onPlayUri(Uri.parse(entry.uriString), entry.title, 0L)
+                                    requestPlay(Uri.parse(entry.uriString), entry.title)
                                 },
                                 onRename = { entry ->
                                     renameTarget = entry
@@ -1141,10 +1228,16 @@ fun BgPlayerApp(
                                     videos = folderVideos,
                                     isGridView = isGridView,
                                     onPlay = { entry ->
-                                    selectedTab = 0
-                                    onPlayUri(Uri.parse(entry.uriString), entry.title, 0L)
-                                },
-                                    onRemove = null
+                                        selectedTab = 0
+                                        onPlayUri(Uri.parse(entry.uriString), entry.title, 0L)
+                                    },
+                                    onRename = { entry ->
+                                        renameTarget = entry
+                                        renameText = entry.title
+                                    },
+                                    onRemove = { entry ->
+                                        deleteTarget = entry
+                                    }
                                 )
                             }
                         }
@@ -1240,6 +1333,34 @@ fun BgPlayerApp(
                     }
                 }
             }
+            }
+
+            resumePromptTarget?.let { entry ->
+                AlertDialog(
+                    onDismissRequest = { resumePromptTarget = null },
+                    title = { Text("Resume Playback?") },
+                    text = {
+                        Text("Continue \"${entry.title}\" from ${formatDuration(entry.positionMs)}?")
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            selectedTab = 0
+                            onPlayUri(Uri.parse(entry.uriString), entry.title, entry.positionMs)
+                            resumePromptTarget = null
+                        }) {
+                            Text("Resume", color = MaterialTheme.colorScheme.primary)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            selectedTab = 0
+                            onPlayUri(Uri.parse(entry.uriString), entry.title, 0L)
+                            resumePromptTarget = null
+                        }) {
+                            Text("Play from Start")
+                        }
+                    }
+                )
             }
 
             renameTarget?.let { target ->
