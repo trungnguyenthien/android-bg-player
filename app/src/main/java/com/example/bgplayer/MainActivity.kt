@@ -804,7 +804,7 @@ fun BgPlayerApp(
                                             val dx = event.x - downX
                                             val dyTotal = event.y - downY
                                             if (!isAdjustingBrightness && !isAdjustingVolume && !isSeekingHorizontal) {
-                                                val edgeMarginPx = 50f * ctx.resources.displayMetrics.density
+                                                val edgeMarginPx = 80f * ctx.resources.displayMetrics.density
                                                 val inVerticalSafeZone = !isFullscreen || (downY > edgeMarginPx && downY < height - edgeMarginPx)
                                                 if (inVerticalSafeZone &&
                                                     kotlin.math.abs(dyTotal) > touchSlop &&
@@ -841,7 +841,7 @@ fun BgPlayerApp(
                                                 seekFeedback = "VOLUME:${(nextVol * 100) / maxVol}%"
                                             } else if (isSeekingHorizontal) {
                                                 val density = ctx.resources.displayMetrics.density.coerceAtLeast(1f)
-                                                val deltaSec = (dx / density).toLong()
+                                                val deltaSec = ((dx / density) / 3f).toLong()
                                                 val dur = controller.duration.coerceAtLeast(0L)
                                                 val rawTarget = seekStartPosMs + deltaSec * 1000L
                                                 seekTargetMs = if (dur > 0L) rawTarget.coerceIn(0L, dur) else rawTarget.coerceAtLeast(0L)
