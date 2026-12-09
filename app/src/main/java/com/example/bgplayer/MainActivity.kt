@@ -553,7 +553,9 @@ fun BgPlayerApp(
                                     ctx,
                                     object : GestureDetector.SimpleOnGestureListener() {
                                         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                                            if (isControllerFullyVisible) hideController() else showController()
+                                            if (useController) {
+                                                if (isControllerFullyVisible) hideController() else showController()
+                                            }
                                             return true
                                         }
 
@@ -711,9 +713,11 @@ fun BgPlayerApp(
                         },
                         update = { playerView ->
                             playerViewRef = playerView
-                            playerView.controllerShowTimeoutMs = if (isFullscreen) 1500 else 0
-                            if (!isFullscreen && !playerView.isControllerFullyVisible) {
-                                playerView.showController()
+                            playerView.useController = isFullscreen
+                            if (isFullscreen) {
+                                playerView.controllerShowTimeoutMs = 1500
+                            } else {
+                                playerView.hideController()
                             }
                             if (playerView.player !== controller) {
                                 playerView.player = controller
