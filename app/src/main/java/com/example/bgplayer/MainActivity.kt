@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Headphones
@@ -101,6 +102,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
@@ -125,7 +127,20 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            val drStrangeColors = darkColorScheme(
+                primary = Color(0xFFFF4D29),      // Cam đỏ
+                secondary = Color(0xFFFFB800),    // Vàng
+                tertiary = Color(0xFF2E86FF),     // Blue
+                background = Color(0xFF0A0B0F),
+                surface = Color(0xFF14161F),
+                surfaceVariant = Color(0xFF1E2130),
+                onPrimary = Color.White,
+                onSecondary = Color(0xFF14161F),
+                onTertiary = Color.White,
+                onBackground = Color(0xFFF2F3F7),
+                onSurface = Color(0xFFF2F3F7)
+            )
+            MaterialTheme(colorScheme = drStrangeColors) {
                 var showSplash by remember { mutableStateOf(intent?.action != Intent.ACTION_VIEW) }
 
                 LaunchedEffect(Unit) {
@@ -245,6 +260,8 @@ fun BgPlayerApp(
     var isFullscreen by remember { mutableStateOf(false) }
     var isLooping by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(false) }
+    var videoAspectRatio by remember { mutableStateOf(16f / 9f) }
+    var isPortraitVideo by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(0) }
     var historyEntries by remember { mutableStateOf(historyStore.getHistory()) }
 
@@ -275,7 +292,7 @@ fun BgPlayerApp(
         isFullscreen = false
     }
 
-    LaunchedEffect(isFullscreen) {
+    LaunchedEffect(isFullscreen, isPortraitVideo) {
         val activity = context as? ComponentActivity ?: return@LaunchedEffect
         val window = activity.window
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
@@ -283,7 +300,11 @@ fun BgPlayerApp(
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (isFullscreen) {
             insetsController.hide(WindowInsetsCompat.Type.systemBars())
-            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            activity.requestedOrientation = if (isPortraitVideo) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
         } else {
             insetsController.show(WindowInsetsCompat.Type.systemBars())
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -317,6 +338,13 @@ fun BgPlayerApp(
                 override fun onIsPlayingChanged(playing: Boolean) = syncState()
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = syncState()
                 override fun onPlaybackStateChanged(playbackState: Int) = syncState()
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (videoSize.width > 0 && videoSize.height > 0) {
+                        val ratio = (videoSize.width * videoSize.pixelWidthHeightRatio) / videoSize.height
+                        videoAspectRatio = ratio.coerceIn(0.4f, 2.5f)
+                        isPortraitVideo = ratio < 1f
+                    }
+                }
             }
             controller.addListener(listener)
             onDispose { controller.removeListener(listener) }
@@ -385,18 +413,22 @@ fun BgPlayerApp(
                 TopAppBar(
                     title = { Text("DrStrange Player") },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color(0xFF121212),
-                        titleContentColor = Color.White
+                        containerColor = Color(0xFF14161F),
+                        titleContentColor = Color(0xFFF2F3F7)
                     ),
                     actions = {
                         IconButton(onClick = { filePickerLauncher.launch(arrayOf("video/*")) }) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = "Open video file")
+                            Icon(
+                                Icons.Default.FolderOpen,
+                                contentDescription = "Open video file",
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
                         }
                     }
                 )
             }
         },
-        containerColor = Color(0xFF0A0A0A)
+        containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -412,7 +444,7 @@ fun BgPlayerApp(
                     } else {
                         Modifier
                             .fillMaxWidth()
-                            .aspectRatio(16f / 9f)
+                            .aspectRatio(videoAspectRatio.coerceAtLeast(0.75f))
                             .background(Color.Black)
                     }
                 ) {
@@ -420,6 +452,7 @@ fun BgPlayerApp(
                         factory = { ctx ->
                             PlayerView(ctx).apply {
                                 useController = true
+                                controllerShowTimeoutMs = 1500
                                 keepScreenOn = true
                                 player = controller
                                 playerViewRef = this
@@ -462,6 +495,9 @@ fun BgPlayerApp(
                                 var lastY = 0f
                                 var isAdjustingBrightness = false
                                 var isAdjustingVolume = false
+                                var isSeekingHorizontal = false
+                                var seekStartPosMs = 0L
+                                var seekTargetMs = 0L
                                 var volumeAcc = 0f
 
                                 setOnTouchListener { _, event ->
@@ -473,19 +509,27 @@ fun BgPlayerApp(
                                             lastY = event.y
                                             isAdjustingBrightness = false
                                             isAdjustingVolume = false
+                                            isSeekingHorizontal = false
+                                            seekStartPosMs = controller.currentPosition
+                                            seekTargetMs = seekStartPosMs
                                             volumeAcc = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
                                         }
                                         MotionEvent.ACTION_MOVE -> {
                                             val dx = event.x - downX
                                             val dyTotal = event.y - downY
-                                            if (!isAdjustingBrightness && !isAdjustingVolume &&
-                                                kotlin.math.abs(dyTotal) > touchSlop &&
-                                                kotlin.math.abs(dyTotal) > kotlin.math.abs(dx)
-                                            ) {
-                                                if (downX < width / 2f) {
-                                                    isAdjustingBrightness = true
-                                                } else {
-                                                    isAdjustingVolume = true
+                                            if (!isAdjustingBrightness && !isAdjustingVolume && !isSeekingHorizontal) {
+                                                if (kotlin.math.abs(dyTotal) > touchSlop &&
+                                                    kotlin.math.abs(dyTotal) > kotlin.math.abs(dx)
+                                                ) {
+                                                    if (downX < width / 2f) {
+                                                        isAdjustingBrightness = true
+                                                    } else {
+                                                        isAdjustingVolume = true
+                                                    }
+                                                } else if (kotlin.math.abs(dx) > touchSlop &&
+                                                    kotlin.math.abs(dx) > kotlin.math.abs(dyTotal)
+                                                ) {
+                                                    isSeekingHorizontal = true
                                                 }
                                             }
                                             val dy = event.y - lastY
@@ -498,20 +542,32 @@ fun BgPlayerApp(
                                                     val next = (current - dy / height.toFloat()).coerceIn(0.01f, 1.0f)
                                                     lp.screenBrightness = next
                                                     window.attributes = lp
-                                                    seekFeedback = "Brightness: ${(next * 100).toInt()}%"
+                                                    seekFeedback = "BRIGHTNESS:${(next * 100).toInt()}%"
                                                 }
                                             } else if (isAdjustingVolume && height > 0) {
                                                 val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                                                 volumeAcc = (volumeAcc - (dy / height.toFloat()) * maxVol).coerceIn(0f, maxVol.toFloat())
                                                 val nextVol = volumeAcc.toInt()
                                                 audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
-                                                seekFeedback = "Volume: ${(nextVol * 100) / maxVol}%"
+                                                seekFeedback = "VOLUME:${(nextVol * 100) / maxVol}%"
+                                            } else if (isSeekingHorizontal) {
+                                                val density = ctx.resources.displayMetrics.density.coerceAtLeast(1f)
+                                                val deltaSec = (dx / density).toLong()
+                                                val dur = controller.duration.coerceAtLeast(0L)
+                                                val rawTarget = seekStartPosMs + deltaSec * 1000L
+                                                seekTargetMs = if (dur > 0L) rawTarget.coerceIn(0L, dur) else rawTarget.coerceAtLeast(0L)
+                                                val sign = if (deltaSec >= 0) "+" else ""
+                                                seekFeedback = "$sign${deltaSec}s (${formatDuration(seekTargetMs)})"
                                             }
                                             lastY = event.y
                                         }
                                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                            if (isSeekingHorizontal && event.actionMasked == MotionEvent.ACTION_UP) {
+                                                controller.seekTo(seekTargetMs)
+                                            }
                                             isAdjustingBrightness = false
                                             isAdjustingVolume = false
+                                            isSeekingHorizontal = false
                                         }
                                     }
                                     when (event.actionMasked) {
@@ -544,14 +600,14 @@ fun BgPlayerApp(
                                                     val next = (current - dy / height.toFloat()).coerceIn(0.01f, 1.0f)
                                                     lp.screenBrightness = next
                                                     window.attributes = lp
-                                                    seekFeedback = "Brightness: ${(next * 100).toInt()}%"
+                                                    seekFeedback = "BRIGHTNESS:${(next * 100).toInt()}%"
                                                 }
                                             } else if (isAdjustingVolume && height > 0) {
                                                 val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                                                 volumeAcc = (volumeAcc - (dy / height.toFloat()) * maxVol).coerceIn(0f, maxVol.toFloat())
                                                 val nextVol = volumeAcc.toInt()
                                                 audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
-                                                seekFeedback = "Volume: ${(nextVol * 100) / maxVol}%"
+                                                seekFeedback = "VOLUME:${(nextVol * 100) / maxVol}%"
                                             }
                                             lastY = event.y
                                         }
@@ -574,7 +630,10 @@ fun BgPlayerApp(
                     )
 
                     seekFeedback?.let { label ->
-                        val align = if (label.startsWith("-")) Alignment.CenterStart else Alignment.CenterEnd
+                        val align = when {
+                            label.startsWith("-") || label.startsWith("BRIGHTNESS:") -> Alignment.CenterStart
+                            else -> Alignment.CenterEnd
+                        }
                         Box(
                             modifier = Modifier
                                 .align(align)
@@ -583,12 +642,51 @@ fun BgPlayerApp(
                                 .background(Color.Black.copy(alpha = 0.7f))
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
                         ) {
-                            Text(
-                                text = label,
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            when {
+                                label.startsWith("BRIGHTNESS:") -> {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Default.Brightness6,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = label.removePrefix("BRIGHTNESS:"),
+                                            color = Color.White,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                label.startsWith("VOLUME:") -> {
+                                    val pct = label.removePrefix("VOLUME:")
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = if (pct == "0%") Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = pct,
+                                            color = Color.White,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    Text(
+                                        text = label,
+                                        color = Color.White,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -597,7 +695,7 @@ fun BgPlayerApp(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF1A1A1A))
+                        .background(MaterialTheme.colorScheme.surface)
                         .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -626,7 +724,7 @@ fun BgPlayerApp(
                             TextButton(onClick = { speedMenuExpanded = true }) {
                                 Text(
                                     text = "${playbackSpeed}x",
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.secondary,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
@@ -677,7 +775,13 @@ fun BgPlayerApp(
                                 tint = Color.White
                             )
                         }
-                        FilledTonalButton(onClick = onMinimizeToBackground) {
+                        FilledTonalButton(
+                            onClick = onMinimizeToBackground,
+                            colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.22f),
+                                contentColor = MaterialTheme.colorScheme.tertiary
+                            )
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Headphones,
                                 contentDescription = null,
@@ -699,8 +803,8 @@ fun BgPlayerApp(
             ) {
                 TabRow(
                     selectedTabIndex = selectedTab,
-                    containerColor = Color(0xFF121212),
-                    contentColor = Color.White
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.primary
                 ) {
                     Tab(
                         selected = selectedTab == 0,
@@ -722,25 +826,6 @@ fun BgPlayerApp(
                 Spacer(Modifier.height(12.dp))
 
                 if (selectedTab == 0) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Local Videos",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White
-                    )
-                    Button(onClick = { filePickerLauncher.launch(arrayOf("video/*")) }) {
-                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Pick File")
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
                 if (!hasVideoPermission) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1C1E)),
