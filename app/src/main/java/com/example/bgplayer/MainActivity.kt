@@ -768,6 +768,12 @@ fun BgPlayerApp(
                             playerView.useController = isFullscreen
                             if (isFullscreen) {
                                 playerView.controllerShowTimeoutMs = 1500
+                                playerView.findViewById<android.widget.ImageButton>(
+                                    androidx.media3.ui.R.id.exo_fullscreen
+                                )?.setImageResource(androidx.media3.ui.R.drawable.exo_ic_fullscreen_exit)
+                                playerView.findViewById<android.view.View>(
+                                    androidx.media3.ui.R.id.exo_settings
+                                )?.visibility = android.view.View.GONE
                             } else {
                                 playerView.hideController()
                             }
@@ -777,6 +783,54 @@ fun BgPlayerApp(
                         },
                         modifier = Modifier.fillMaxSize()
                     )
+
+                    if (isFullscreen) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(16.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box {
+                                TextButton(onClick = { speedMenuExpanded = true }) {
+                                    Text(
+                                        text = "${playbackSpeed}x",
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = speedMenuExpanded,
+                                    onDismissRequest = { speedMenuExpanded = false }
+                                ) {
+                                    listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
+                                        DropdownMenuItem(
+                                            text = { Text("${speed}x") },
+                                            onClick = {
+                                                controller.setPlaybackSpeed(speed)
+                                                playbackSpeed = speed
+                                                speedMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(onClick = {
+                                val nextMuted = !isMuted
+                                controller.volume = if (nextMuted) 0f else 1f
+                                isMuted = nextMuted
+                            }) {
+                                Icon(
+                                    imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                    contentDescription = if (isMuted) "Unmute" else "Mute",
+                                    tint = if (isMuted) MaterialTheme.colorScheme.error else Color.White
+                                )
+                            }
+                        }
+                    }
 
                     seekFeedback?.let { label ->
                         val align = when {
@@ -852,13 +906,6 @@ fun BgPlayerApp(
                             text = currentTitle ?: "Playing Video",
                             style = MaterialTheme.typography.titleSmall,
                             color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (isPlaying) "Playing (background enabled)" else "Paused",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFAAAAAA),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
