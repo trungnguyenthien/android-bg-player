@@ -1,0 +1,928 @@
+package com.example.bgplayer
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.ContentUris
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import androidx.media3.ui.PlayerView
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
+
+data class LocalVideo(
+    val uri: Uri,
+    val title: String,
+    val durationMs: Long
+)
+
+class MainActivity : ComponentActivity() {
+
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var mediaController by mutableStateOf<MediaController?>(null)
+    private var pendingUri by mutableStateOf<Uri?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        handleIncomingIntent(intent)
+
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                BgPlayerApp(
+                    controller = mediaController,
+                    onPlayUri = { uri, title, startPosMs -> playUri(uri, title, startPosMs) },
+                    onMinimizeToBackground = { moveTaskToBack(true) }
+                )
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val sessionToken = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+        val future = MediaController.Builder(this, sessionToken).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            val controller = future.get()
+            mediaController = controller
+            pendingUri?.let { uri ->
+                pendingUri = null
+                playUri(uri, resolveDisplayName(uri))
+            }
+        }, MoreExecutors.directExecutor())
+    }
+
+    override fun onStop() {
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        mediaController = null
+        super.onStop()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) {
+            val uri = intent.data ?: return
+            val controller = mediaController
+            if (controller != null) {
+                playUri(uri, resolveDisplayName(uri))
+            } else {
+                pendingUri = uri
+            }
+        }
+    }
+
+    private fun playUri(uri: Uri, title: String, startPositionMs: Long = 0L) {
+        val controller = mediaController ?: return
+        val mediaItem = MediaItem.Builder()
+            .setUri(uri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .build()
+            )
+            .build()
+        controller.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L))
+        controller.prepare()
+        controller.play()
+    }
+
+    private fun resolveDisplayName(uri: Uri): String {
+        if (uri.scheme == "content") {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) {
+                            cursor.getString(idx)?.let { return it }
+                        }
+                    }
+                }
+        }
+        return uri.lastPathSegment ?: "Local Video"
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BgPlayerApp(
+    controller: MediaController?,
+    onPlayUri: (Uri, String, Long) -> Unit,
+    onMinimizeToBackground: () -> Unit
+) {
+    val context = LocalContext.current
+    val historyStore = remember { PlaybackHistoryStore(context) }
+
+    var isPlaying by remember { mutableStateOf(false) }
+    var currentTitle by remember { mutableStateOf<String?>(null) }
+    var hasMediaItem by remember { mutableStateOf(false) }
+    var playbackSpeed by remember { mutableStateOf(1.0f) }
+    var speedMenuExpanded by remember { mutableStateOf(false) }
+    var seekFeedback by remember { mutableStateOf<String?>(null) }
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    var isFullscreen by remember { mutableStateOf(false) }
+    var isLooping by remember { mutableStateOf(false) }
+    var isMuted by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableStateOf(0) }
+    var historyEntries by remember { mutableStateOf(historyStore.getHistory()) }
+
+    fun saveCurrentProgress() {
+        val c = controller ?: return
+        val item = c.currentMediaItem ?: return
+        val uriStr = item.localConfiguration?.uri?.toString() ?: return
+        val title = item.mediaMetadata.title?.toString()
+            ?: item.localConfiguration?.uri?.lastPathSegment
+            ?: "Video"
+        historyStore.saveProgress(
+            uriString = uriStr,
+            title = title,
+            positionMs = c.currentPosition,
+            durationMs = c.duration.coerceAtLeast(0L)
+        )
+        historyEntries = historyStore.getHistory()
+    }
+
+    LaunchedEffect(isPlaying, controller) {
+        while (isPlaying && controller != null) {
+            saveCurrentProgress()
+            delay(2000)
+        }
+    }
+
+    BackHandler(enabled = isFullscreen) {
+        isFullscreen = false
+    }
+
+    LaunchedEffect(isFullscreen) {
+        val activity = context as? ComponentActivity ?: return@LaunchedEffect
+        val window = activity.window
+        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+        insetsController.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (isFullscreen) {
+            insetsController.hide(WindowInsetsCompat.Type.systemBars())
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            insetsController.show(WindowInsetsCompat.Type.systemBars())
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    LaunchedEffect(seekFeedback) {
+        if (seekFeedback != null) {
+            delay(700)
+            seekFeedback = null
+        }
+    }
+
+    DisposableEffect(controller) {
+        if (controller == null) {
+            onDispose { }
+        } else {
+            val syncState = {
+                isPlaying = controller.isPlaying
+                hasMediaItem = controller.mediaItemCount > 0
+                playbackSpeed = controller.playbackParameters.speed
+                isLooping = controller.repeatMode == Player.REPEAT_MODE_ONE
+                isMuted = controller.volume == 0f
+                isLooping = controller.repeatMode == Player.REPEAT_MODE_ONE
+                isMuted = controller.volume == 0f
+                currentTitle = controller.currentMediaItem?.mediaMetadata?.title?.toString()
+                    ?: controller.currentMediaItem?.localConfiguration?.uri?.lastPathSegment
+            }
+            syncState()
+            val listener = object : Player.Listener {
+                override fun onIsPlayingChanged(playing: Boolean) = syncState()
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = syncState()
+                override fun onPlaybackStateChanged(playbackState: Int) = syncState()
+            }
+            controller.addListener(listener)
+            onDispose { controller.removeListener(listener) }
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    val videoPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_VIDEO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+    var hasVideoPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, videoPermission) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var localVideos by remember { mutableStateOf<List<LocalVideo>>(emptyList()) }
+
+    val videoPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasVideoPermission = granted
+    }
+
+    LaunchedEffect(hasVideoPermission) {
+        if (hasVideoPermission) {
+            localVideos = queryLocalVideos(context)
+        }
+    }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        uri?.let {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    it,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            onPlayUri(it, it.lastPathSegment ?: "Selected Video", 0L)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            if (!isFullscreen) {
+                TopAppBar(
+                    title = { Text("DrStrange Player") },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color(0xFF121212),
+                        titleContentColor = Color.White
+                    ),
+                    actions = {
+                        IconButton(onClick = { filePickerLauncher.launch(arrayOf("video/*")) }) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = "Open video file")
+                        }
+                    }
+                )
+            }
+        },
+        containerColor = Color(0xFF0A0A0A)
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(if (isFullscreen) androidx.compose.foundation.layout.PaddingValues(0.dp) else innerPadding)
+        ) {
+            if (hasMediaItem && controller != null) {
+                Box(
+                    modifier = if (isFullscreen) {
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .background(Color.Black)
+                    }
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                useController = true
+                                keepScreenOn = true
+                                player = controller
+                                playerViewRef = this
+                                setFullscreenButtonClickListener { isFull ->
+                                    isFullscreen = isFull
+                                }
+
+                                val gestureDetector = GestureDetector(
+                                    ctx,
+                                    object : GestureDetector.SimpleOnGestureListener() {
+                                        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                                            if (isControllerFullyVisible) hideController() else showController()
+                                            return true
+                                        }
+
+                                        override fun onDoubleTap(e: MotionEvent): Boolean {
+                                            val isLeft = e.x < width / 2f
+                                            if (isLeft) {
+                                                val target = (controller.currentPosition - 10_000L).coerceAtLeast(0L)
+                                                controller.seekTo(target)
+                                                seekFeedback = "-10s"
+                                            } else {
+                                                val dur = controller.duration.coerceAtLeast(0L)
+                                                val target = if (dur > 0L) {
+                                                    (controller.currentPosition + 10_000L).coerceAtMost(dur)
+                                                } else {
+                                                    controller.currentPosition + 10_000L
+                                                }
+                                                controller.seekTo(target)
+                                                seekFeedback = "+10s"
+                                            }
+                                            return true
+                                        }
+                                    }
+                                )
+                                val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
+                                val audioManager = ctx.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager
+                                var downX = 0f
+                                var downY = 0f
+                                var lastY = 0f
+                                var isAdjustingBrightness = false
+                                var isAdjustingVolume = false
+                                var volumeAcc = 0f
+
+                                setOnTouchListener { _, event ->
+                                    gestureDetector.onTouchEvent(event)
+                                    when (event.actionMasked) {
+                                        MotionEvent.ACTION_DOWN -> {
+                                            downX = event.x
+                                            downY = event.y
+                                            lastY = event.y
+                                            isAdjustingBrightness = false
+                                            isAdjustingVolume = false
+                                            volumeAcc = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+                                        }
+                                        MotionEvent.ACTION_MOVE -> {
+                                            val dx = event.x - downX
+                                            val dyTotal = event.y - downY
+                                            if (!isAdjustingBrightness && !isAdjustingVolume &&
+                                                kotlin.math.abs(dyTotal) > touchSlop &&
+                                                kotlin.math.abs(dyTotal) > kotlin.math.abs(dx)
+                                            ) {
+                                                if (downX < width / 2f) {
+                                                    isAdjustingBrightness = true
+                                                } else {
+                                                    isAdjustingVolume = true
+                                                }
+                                            }
+                                            val dy = event.y - lastY
+                                            if (isAdjustingBrightness && height > 0) {
+                                                val activity = ctx as? ComponentActivity
+                                                val window = activity?.window
+                                                if (window != null) {
+                                                    val lp = window.attributes
+                                                    val current = if (lp.screenBrightness < 0f) 0.5f else lp.screenBrightness
+                                                    val next = (current - dy / height.toFloat()).coerceIn(0.01f, 1.0f)
+                                                    lp.screenBrightness = next
+                                                    window.attributes = lp
+                                                    seekFeedback = "Brightness: ${(next * 100).toInt()}%"
+                                                }
+                                            } else if (isAdjustingVolume && height > 0) {
+                                                val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                                volumeAcc = (volumeAcc - (dy / height.toFloat()) * maxVol).coerceIn(0f, maxVol.toFloat())
+                                                val nextVol = volumeAcc.toInt()
+                                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
+                                                seekFeedback = "Volume: ${(nextVol * 100) / maxVol}%"
+                                            }
+                                            lastY = event.y
+                                        }
+                                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                            isAdjustingBrightness = false
+                                            isAdjustingVolume = false
+                                        }
+                                    }
+                                    when (event.actionMasked) {
+                                        MotionEvent.ACTION_DOWN -> {
+                                            downX = event.x
+                                            downY = event.y
+                                            lastY = event.y
+                                            isAdjustingBrightness = false
+                                        }
+                                        MotionEvent.ACTION_MOVE -> {
+                                            val dx = event.x - downX
+                                            val dyTotal = event.y - downY
+                                            if (!isAdjustingBrightness && !isAdjustingVolume &&
+                                                kotlin.math.abs(dyTotal) > touchSlop &&
+                                                kotlin.math.abs(dyTotal) > kotlin.math.abs(dx)
+                                            ) {
+                                                if (downX < width / 2f) {
+                                                    isAdjustingBrightness = true
+                                                } else {
+                                                    isAdjustingVolume = true
+                                                }
+                                            }
+                                            val dy = event.y - lastY
+                                            if (isAdjustingBrightness && height > 0) {
+                                                val activity = ctx as? ComponentActivity
+                                                val window = activity?.window
+                                                if (window != null) {
+                                                    val lp = window.attributes
+                                                    val current = if (lp.screenBrightness < 0f) 0.5f else lp.screenBrightness
+                                                    val next = (current - dy / height.toFloat()).coerceIn(0.01f, 1.0f)
+                                                    lp.screenBrightness = next
+                                                    window.attributes = lp
+                                                    seekFeedback = "Brightness: ${(next * 100).toInt()}%"
+                                                }
+                                            } else if (isAdjustingVolume && height > 0) {
+                                                val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                                volumeAcc = (volumeAcc - (dy / height.toFloat()) * maxVol).coerceIn(0f, maxVol.toFloat())
+                                                val nextVol = volumeAcc.toInt()
+                                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
+                                                seekFeedback = "Volume: ${(nextVol * 100) / maxVol}%"
+                                            }
+                                            lastY = event.y
+                                        }
+                                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                            isAdjustingBrightness = false
+                                            isAdjustingVolume = false
+                                        }
+                                    }
+                                    true
+                                }
+                            }
+                        },
+                        update = { playerView ->
+                            playerViewRef = playerView
+                            if (playerView.player !== controller) {
+                                playerView.player = controller
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    seekFeedback?.let { label ->
+                        val align = if (label.startsWith("-")) Alignment.CenterStart else Alignment.CenterEnd
+                        Box(
+                            modifier = Modifier
+                                .align(align)
+                                .padding(horizontal = 32.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(Color.Black.copy(alpha = 0.7f))
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                if (!isFullscreen) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF1A1A1A))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = currentTitle ?: "Playing Video",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (isPlaying) "Playing (background enabled)" else "Paused",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFAAAAAA)
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box {
+                            TextButton(onClick = { speedMenuExpanded = true }) {
+                                Text(
+                                    text = "${playbackSpeed}x",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = speedMenuExpanded,
+                                onDismissRequest = { speedMenuExpanded = false }
+                            ) {
+                                listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
+                                    DropdownMenuItem(
+                                        text = { Text("${speed}x") },
+                                        onClick = {
+                                            controller.setPlaybackSpeed(speed)
+                                            playbackSpeed = speed
+                                            speedMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(onClick = {
+                            val nextMuted = !isMuted
+                            controller.volume = if (nextMuted) 0f else 1f
+                            isMuted = nextMuted
+                        }) {
+                            Icon(
+                                imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                contentDescription = if (isMuted) "Unmute" else "Mute",
+                                tint = if (isMuted) MaterialTheme.colorScheme.error else Color.White
+                            )
+                        }
+                        IconButton(onClick = {
+                            val nextLoop = !isLooping
+                            controller.repeatMode = if (nextLoop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                            isLooping = nextLoop
+                        }) {
+                            Icon(
+                                imageVector = if (isLooping) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                                contentDescription = if (isLooping) "Loop On" else "Loop Off",
+                                tint = if (isLooping) MaterialTheme.colorScheme.primary else Color.White
+                            )
+                        }
+                        IconButton(onClick = {
+                            val nextLoop = !isLooping
+                            controller.repeatMode = if (nextLoop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                            isLooping = nextLoop
+                        }) {
+                            Icon(
+                                imageVector = if (isLooping) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                                contentDescription = if (isLooping) "Loop On" else "Loop Off",
+                                tint = if (isLooping) MaterialTheme.colorScheme.primary else Color.White
+                            )
+                        }
+                        IconButton(onClick = {
+                            if (controller.isPlaying) controller.pause() else controller.play()
+                        }) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = Color.White
+                            )
+                        }
+                        FilledTonalButton(onClick = onMinimizeToBackground) {
+                            Icon(
+                                imageVector = Icons.Default.Headphones,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Background")
+                        }
+                    }
+                }
+                }
+            }
+
+            if (!isFullscreen) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+            ) {
+                TabRow(
+                    selectedTabIndex = selectedTab,
+                    containerColor = Color(0xFF121212),
+                    contentColor = Color.White
+                ) {
+                    Tab(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        text = { Text("Videos") },
+                        icon = { Icon(Icons.Default.Movie, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                    )
+                    Tab(
+                        selected = selectedTab == 1,
+                        onClick = {
+                            historyEntries = historyStore.getHistory()
+                            selectedTab = 1
+                        },
+                        text = { Text("History") },
+                        icon = { Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                if (selectedTab == 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Local Videos",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White
+                    )
+                    Button(onClick = { filePickerLauncher.launch(arrayOf("video/*")) }) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pick File")
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                if (!hasVideoPermission) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1C1E)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = "Grant video permission to list movies stored on your device, or use 'Pick File' above.",
+                                color = Color(0xFFCCCCCC),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Button(onClick = { videoPermissionLauncher.launch(videoPermission) }) {
+                                Text("Allow Video Access")
+                            }
+                        }
+                    }
+                } else if (localVideos.isEmpty()) {
+                    Text(
+                        text = "No local video files found. Tap 'Pick File' to open any video.",
+                        color = Color(0xFF999999),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(localVideos, key = { it.uri.toString() }) { video ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF18181B)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onPlayUri(video.uri, video.title, 0L) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Movie,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = video.title,
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = formatDuration(video.durationMs),
+                                            color = Color(0xFF999999),
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Playback History",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White
+                        )
+                        if (historyEntries.isNotEmpty()) {
+                            TextButton(onClick = {
+                                historyStore.clearHistory()
+                                historyEntries = emptyList()
+                            }) {
+                                Text("Clear All")
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    if (historyEntries.isEmpty()) {
+                        Text(
+                            text = "No playback history yet.",
+                            color = Color(0xFF999999),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(historyEntries, key = { it.uriString }) { entry ->
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF18181B)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            onPlayUri(
+                                                Uri.parse(entry.uriString),
+                                                entry.title,
+                                                entry.positionMs
+                                            )
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.History,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = entry.title,
+                                                color = Color.White,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            val posText = formatDuration(entry.positionMs)
+                                            val durText = if (entry.durationMs > 0L) " / ${formatDuration(entry.durationMs)}" else ""
+                                            Text(
+                                                text = "Resume at $posText$durText",
+                                                color = Color(0xFF999999),
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                        IconButton(onClick = {
+                                            historyStore.removeEntry(entry.uriString)
+                                            historyEntries = historyStore.getHistory()
+                                        }) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Remove",
+                                                tint = Color(0xFF888888)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            }
+        }
+    }
+}
+
+private fun queryLocalVideos(context: android.content.Context): List<LocalVideo> {
+    val videos = mutableListOf<LocalVideo>()
+    val projection = arrayOf(
+        MediaStore.Video.Media._ID,
+        MediaStore.Video.Media.DISPLAY_NAME,
+        MediaStore.Video.Media.DURATION
+    )
+    val sortOrder = "${MediaStore.Video.Media.DATE_ADDED} DESC"
+    context.contentResolver.query(
+        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+        projection,
+        null,
+        null,
+        sortOrder
+    )?.use { cursor ->
+        val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+        val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+        val durCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+        while (cursor.moveToNext()) {
+            val id = cursor.getLong(idCol)
+            val name = cursor.getString(nameCol) ?: "Video"
+            val duration = cursor.getLong(durCol)
+            val contentUri = ContentUris.withAppendedId(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                id
+            )
+            videos.add(LocalVideo(contentUri, name, duration))
+        }
+    }
+    return videos
+}
+
+private fun formatDuration(durationMs: Long): String {
+    val totalSeconds = (durationMs / 1000).coerceAtLeast(0)
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        String.format("%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format("%02d:%02d", minutes, seconds)
+    }
+}
