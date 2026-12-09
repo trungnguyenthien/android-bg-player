@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +24,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -58,6 +62,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.History
@@ -299,6 +304,7 @@ fun BgPlayerApp(
     var seekFeedback by remember { mutableStateOf<String?>(null) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     var isFullscreen by rememberSaveable { mutableStateOf(false) }
+    var showFullscreenControls by remember { mutableStateOf(true) }
     var isLooping by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(false) }
     var videoAspectRatio by remember { mutableStateOf(16f / 9f) }
@@ -340,6 +346,32 @@ fun BgPlayerApp(
     var totalDurMs by remember { mutableStateOf(0L) }
     var isDraggingSlider by remember { mutableStateOf(false) }
     var sliderPosMs by remember { mutableStateOf(0f) }
+    var seekPreviewBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var seekPreviewTargetMs by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(seekPreviewTargetMs) {
+        val targetMs = seekPreviewTargetMs
+        val uri = controller?.currentMediaItem?.localConfiguration?.uri
+        if (targetMs == null || uri == null) {
+            seekPreviewBitmap = null
+            return@LaunchedEffect
+        }
+        delay(80)
+        seekPreviewBitmap = withContext(Dispatchers.IO) {
+            runCatching {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context, uri)
+                    retriever.getFrameAtTime(
+                        targetMs * 1000L,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    )?.asImageBitmap()
+                } finally {
+                    retriever.release()
+                }
+            }.getOrNull()
+        }
+    }
 
     fun requestPlay(uri: Uri, title: String) {
         val existing = historyStore.getHistory().find { it.uriString == uri.toString() }
@@ -352,12 +384,19 @@ fun BgPlayerApp(
     }
 
     LaunchedEffect(controller, selectedTab, isFullscreen) {
-        while (controller != null && selectedTab == 0 && !isFullscreen) {
+        while (controller != null && selectedTab == 0) {
             if (!isDraggingSlider) {
                 currentPosMs = controller.currentPosition.coerceAtLeast(0L)
                 totalDurMs = controller.duration.coerceAtLeast(0L)
             }
             delay(500)
+        }
+    }
+
+    LaunchedEffect(isFullscreen, showFullscreenControls) {
+        if (isFullscreen && showFullscreenControls) {
+            delay(1500)
+            showFullscreenControls = false
         }
     }
 
@@ -706,8 +745,11 @@ fun BgPlayerApp(
                                     ctx,
                                     object : GestureDetector.SimpleOnGestureListener() {
                                         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                                            if (useController) {
-                                                if (isControllerFullyVisible) hideController() else showController()
+                                            val inCenterThird = e.x in (width / 3f)..(2f * width / 3f)
+                                            if (inCenterThird) {
+                                                if (controller.isPlaying) controller.pause() else controller.play()
+                                            } else if (isFullscreen) {
+                                                showFullscreenControls = !showFullscreenControls
                                             }
                                             return true
                                         }
@@ -762,7 +804,10 @@ fun BgPlayerApp(
                                             val dx = event.x - downX
                                             val dyTotal = event.y - downY
                                             if (!isAdjustingBrightness && !isAdjustingVolume && !isSeekingHorizontal) {
-                                                if (kotlin.math.abs(dyTotal) > touchSlop &&
+                                                val edgeMarginPx = 50f * ctx.resources.displayMetrics.density
+                                                val inVerticalSafeZone = !isFullscreen || (downY > edgeMarginPx && downY < height - edgeMarginPx)
+                                                if (inVerticalSafeZone &&
+                                                    kotlin.math.abs(dyTotal) > touchSlop &&
                                                     kotlin.math.abs(dyTotal) > kotlin.math.abs(dx)
                                                 ) {
                                                     if (downX < width / 2f) {
@@ -800,6 +845,13 @@ fun BgPlayerApp(
                                                 val dur = controller.duration.coerceAtLeast(0L)
                                                 val rawTarget = seekStartPosMs + deltaSec * 1000L
                                                 seekTargetMs = if (dur > 0L) rawTarget.coerceIn(0L, dur) else rawTarget.coerceAtLeast(0L)
+                                                isDraggingSlider = true
+                                                sliderPosMs = seekTargetMs.toFloat()
+                                                currentPosMs = seekTargetMs
+                                                if (isFullscreen) {
+                                                    showFullscreenControls = true
+                                                    seekPreviewTargetMs = seekTargetMs
+                                                }
                                                 val sign = if (deltaSec >= 0) "+" else ""
                                                 seekFeedback = "$sign${deltaSec}s (${formatDuration(seekTargetMs)})"
                                             }
@@ -809,6 +861,8 @@ fun BgPlayerApp(
                                             if (isSeekingHorizontal && event.actionMasked == MotionEvent.ACTION_UP) {
                                                 controller.seekTo(seekTargetMs)
                                             }
+                                            isDraggingSlider = false
+                                            seekPreviewTargetMs = null
                                             isAdjustingBrightness = false
                                             isAdjustingVolume = false
                                             isSeekingHorizontal = false
@@ -866,25 +920,8 @@ fun BgPlayerApp(
                         },
                         update = { playerView ->
                             playerViewRef = playerView
-                            playerView.useController = isFullscreen
-                            if (isFullscreen) {
-                                playerView.controllerShowTimeoutMs = 1500
-                                playerView.findViewById<android.widget.ImageButton>(
-                                    androidx.media3.ui.R.id.exo_fullscreen
-                                )?.setImageResource(androidx.media3.ui.R.drawable.exo_ic_fullscreen_exit)
-                                playerView.findViewById<android.view.View>(
-                                    androidx.media3.ui.R.id.exo_settings
-                                )?.visibility = android.view.View.GONE
-                                playerView.findViewById<androidx.media3.ui.DefaultTimeBar>(
-                                    androidx.media3.ui.R.id.exo_progress
-                                )?.apply {
-                                    setPlayedColor(0xFFFF4D29.toInt())
-                                    setScrubberColor(0xFFFF4D29.toInt())
-                                    setUnplayedColor(0xFF3A3D4D.toInt())
-                                }
-                            } else {
-                                playerView.hideController()
-                            }
+                            playerView.useController = false
+                            playerView.hideController()
                             if (playerView.player !== controller) {
                                 playerView.player = controller
                             }
@@ -892,7 +929,47 @@ fun BgPlayerApp(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    if (isFullscreen) {
+                    if (!isPlaying) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(64.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(Color.Black.copy(alpha = 0.6f))
+                                .clickable { controller.play() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = "Play",
+                                tint = Color.White,
+                                modifier = Modifier.size(40.dp)
+                            )
+                        }
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isFullscreen && showFullscreenControls,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(16.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color.Black.copy(alpha = 0.55f))
+                        ) {
+                            IconButton(onClick = { isFullscreen = false }) {
+                                Icon(
+                                    imageVector = Icons.Default.FullscreenExit,
+                                    contentDescription = "Exit Fullscreen",
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
                         Row(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -937,6 +1014,106 @@ fun BgPlayerApp(
                                     tint = if (isMuted) MaterialTheme.colorScheme.error else Color.White
                                 )
                             }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .background(Color.Black.copy(alpha = 0.65f))
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        ) {
+                            val maxDur = totalDurMs.coerceAtLeast(1L).toFloat()
+                            val displayPos = if (isDraggingSlider) sliderPosMs.toLong() else currentPosMs
+                            val playedColor = MaterialTheme.colorScheme.primary
+                            Slider(
+                                value = (if (isDraggingSlider) sliderPosMs else currentPosMs.toFloat()).coerceIn(0f, maxDur),
+                                onValueChange = {
+                                    isDraggingSlider = true
+                                    sliderPosMs = it
+                                },
+                                onValueChangeFinished = {
+                                    controller.seekTo(sliderPosMs.toLong())
+                                    currentPosMs = sliderPosMs.toLong()
+                                    isDraggingSlider = false
+                                },
+                                valueRange = 0f..maxDur,
+                                thumb = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(androidx.compose.foundation.shape.CircleShape)
+                                            .background(playedColor)
+                                    )
+                                },
+                                track = { sliderState ->
+                                    val fraction = if (sliderState.valueRange.endInclusive > 0f) {
+                                        (sliderState.value / sliderState.valueRange.endInclusive).coerceIn(0f, 1f)
+                                    } else {
+                                        0f
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(2.dp)
+                                            .clip(RoundedCornerShape(1.dp))
+                                            .background(Color(0xFF3A3D4D))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(fraction)
+                                                .height(2.dp)
+                                                .background(playedColor)
+                                        )
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(18.dp)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = formatDuration(displayPos),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFCCCCCC)
+                                )
+                                Text(
+                                    text = formatDuration(totalDurMs),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFCCCCCC)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(onClick = {
+                                    val nextLoop = !isLooping
+                                    controller.repeatMode = if (nextLoop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                                    isLooping = nextLoop
+                                }) {
+                                    Icon(
+                                        imageVector = if (isLooping) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                                        contentDescription = if (isLooping) "Loop On" else "Loop Off",
+                                        tint = if (isLooping) MaterialTheme.colorScheme.primary else Color.White,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    if (controller.isPlaying) controller.pause() else controller.play()
+                                }) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        contentDescription = if (isPlaying) "Pause" else "Play",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                }
+                            }
+                        }
                         }
                     }
 
@@ -990,12 +1167,27 @@ fun BgPlayerApp(
                                     }
                                 }
                                 else -> {
-                                    Text(
-                                        text = label,
-                                        color = Color.White,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        if (isFullscreen && seekPreviewTargetMs != null) {
+                                            seekPreviewBitmap?.let { bmp ->
+                                                androidx.compose.foundation.Image(
+                                                    bitmap = bmp,
+                                                    contentDescription = "Seek preview",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(width = 160.dp, height = 90.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                )
+                                                Spacer(Modifier.height(6.dp))
+                                            }
+                                        }
+                                        Text(
+                                            text = label,
+                                            color = Color.White,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }
