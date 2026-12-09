@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.History
@@ -531,9 +532,10 @@ fun BgPlayerApp(
                     } else {
                         Modifier
                             .fillMaxWidth()
-                            .aspectRatio(videoAspectRatio.coerceAtLeast(0.75f))
+                            .weight(1f)
                             .background(Color.Black)
-                    }
+                    },
+                    contentAlignment = Alignment.Center
                 ) {
                     AndroidView(
                         factory = { ctx ->
@@ -709,6 +711,10 @@ fun BgPlayerApp(
                         },
                         update = { playerView ->
                             playerViewRef = playerView
+                            playerView.controllerShowTimeoutMs = if (isFullscreen) 1500 else 0
+                            if (!isFullscreen && !playerView.isControllerFullyVisible) {
+                                playerView.showController()
+                            }
                             if (playerView.player !== controller) {
                                 playerView.player = controller
                             }
@@ -862,20 +868,12 @@ fun BgPlayerApp(
                                 tint = Color.White
                             )
                         }
-                        FilledTonalButton(
-                            onClick = onMinimizeToBackground,
-                            colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.22f),
-                                contentColor = MaterialTheme.colorScheme.tertiary
-                            )
-                        ) {
+                        IconButton(onClick = { isFullscreen = true }) {
                             Icon(
-                                imageVector = Icons.Default.Headphones,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                imageVector = Icons.Default.Fullscreen,
+                                contentDescription = "Fullscreen",
+                                tint = MaterialTheme.colorScheme.secondary
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Text("Background")
                         }
                     }
                 }
