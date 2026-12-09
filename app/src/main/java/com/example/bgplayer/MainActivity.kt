@@ -10,8 +10,10 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.widget.Toast
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Fullscreen
@@ -65,7 +68,9 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -287,6 +292,9 @@ fun BgPlayerApp(
     var addedFolders by remember { mutableStateOf(libraryStore.getFolders()) }
     var selectedFolder by remember { mutableStateOf<AddedFolderEntry?>(null) }
     var folderVideos by remember { mutableStateOf<List<AddedVideoEntry>>(emptyList()) }
+    var renameTarget by remember { mutableStateOf<AddedVideoEntry?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<AddedVideoEntry?>(null) }
 
     fun saveCurrentProgress() {
         val c = controller ?: return
@@ -452,22 +460,57 @@ fun BgPlayerApp(
     Scaffold(
         topBar = {
             if (!isFullscreen) {
-                TopAppBar(
-                    title = { Text("DrStrange Player") },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color(0xFF14161F),
-                        titleContentColor = Color(0xFFF2F3F7)
-                    ),
-                    actions = {
-                        IconButton(onClick = { filePickerLauncher.launch(arrayOf("video/*")) }) {
-                            Icon(
-                                Icons.Default.FolderOpen,
-                                contentDescription = "Open video file",
-                                tint = MaterialTheme.colorScheme.secondary
+                val activeFolder = if (selectedTab == 2) selectedFolder else null
+                if (activeFolder != null) {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                text = activeFolder.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = { selectedFolder = null }) {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowBack,
+                                    contentDescription = "Back to folders",
+                                    tint = Color.White
+                                )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color(0xFF14161F),
+                            titleContentColor = Color(0xFFF2F3F7)
+                        ),
+                        actions = {
+                            IconButton(onClick = { isGridView = !isGridView }) {
+                                Icon(
+                                    imageVector = if (isGridView) Icons.Default.ViewList else Icons.Default.GridView,
+                                    contentDescription = if (isGridView) "Switch to list" else "Switch to grid",
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            }
                         }
-                    }
-                )
+                    )
+                } else {
+                    TopAppBar(
+                        title = { Text("DrStrange Player") },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color(0xFF14161F),
+                            titleContentColor = Color(0xFFF2F3F7)
+                        ),
+                        actions = {
+                            IconButton(onClick = { filePickerLauncher.launch(arrayOf("video/*")) }) {
+                                Icon(
+                                    Icons.Default.FolderOpen,
+                                    contentDescription = "Open video file",
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
+                    )
+                }
             }
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -943,9 +986,12 @@ fun BgPlayerApp(
                                     selectedTab = 0
                                     onPlayUri(Uri.parse(entry.uriString), entry.title, 0L)
                                 },
+                                onRename = { entry ->
+                                    renameTarget = entry
+                                    renameText = entry.title
+                                },
                                 onRemove = { entry ->
-                                    libraryStore.removeVideo(entry.uriString)
-                                    addedVideos = libraryStore.getVideos()
+                                    deleteTarget = entry
                                 }
                             )
                         }
@@ -1028,39 +1074,6 @@ fun BgPlayerApp(
                                 }
                             }
                         } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    IconButton(onClick = { selectedFolder = null }) {
-                                        Icon(
-                                            imageVector = Icons.Default.ArrowBack,
-                                            contentDescription = "Back to folders",
-                                            tint = Color.White
-                                        )
-                                    }
-                                    Text(
-                                        text = activeFolder.name,
-                                        color = Color.White,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                IconButton(onClick = { isGridView = !isGridView }) {
-                                    Icon(
-                                        imageVector = if (isGridView) Icons.Default.ViewList else Icons.Default.GridView,
-                                        contentDescription = if (isGridView) "Switch to list" else "Switch to grid",
-                                        tint = MaterialTheme.colorScheme.secondary
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
                             if (folderVideos.isEmpty()) {
                                 Text(
                                     text = "No video files found in this folder.",
@@ -1172,6 +1185,92 @@ fun BgPlayerApp(
                 }
             }
             }
+
+            renameTarget?.let { target ->
+                AlertDialog(
+                    onDismissRequest = { renameTarget = null },
+                    title = { Text("Rename File") },
+                    text = {
+                        OutlinedTextField(
+                            value = renameText,
+                            onValueChange = { renameText = it },
+                            singleLine = true,
+                            label = { Text("File name") }
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val newName = renameText.trim()
+                            if (newName.isNotEmpty()) {
+                                val uri = Uri.parse(target.uriString)
+                                val newUri = runCatching {
+                                    DocumentsContract.renameDocument(context.contentResolver, uri, newName)
+                                }.getOrNull()
+                                if (newUri != null) {
+                                    libraryStore.renameVideo(target.uriString, newUri.toString(), newName)
+                                    addedVideos = libraryStore.getVideos()
+                                    selectedFolder?.let { folder ->
+                                        folderVideos = LibraryStore.queryVideosInFolder(
+                                            context,
+                                            Uri.parse(folder.treeUriString)
+                                        )
+                                    }
+                                    Toast.makeText(context, "Renamed to $newName", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Cannot rename this file", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            renameTarget = null
+                        }) {
+                            Text("Rename")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { renameTarget = null }) {
+                            Text("Cancel")
+                        }
+                    }
+                )
+            }
+
+            deleteTarget?.let { target ->
+                AlertDialog(
+                    onDismissRequest = { deleteTarget = null },
+                    title = { Text("Delete File") },
+                    text = { Text("Delete \"${target.title}\" permanently from device storage?") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val uri = Uri.parse(target.uriString)
+                            val deleted = runCatching {
+                                DocumentsContract.deleteDocument(context.contentResolver, uri)
+                            }.getOrDefault(false)
+                            if (deleted) {
+                                libraryStore.removeVideo(target.uriString)
+                                historyStore.removeEntry(target.uriString)
+                                addedVideos = libraryStore.getVideos()
+                                historyEntries = historyStore.getHistory()
+                                selectedFolder?.let { folder ->
+                                    folderVideos = LibraryStore.queryVideosInFolder(
+                                        context,
+                                        Uri.parse(folder.treeUriString)
+                                    )
+                                }
+                                Toast.makeText(context, "File deleted", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Cannot delete this file", Toast.LENGTH_SHORT).show()
+                            }
+                            deleteTarget = null
+                        }) {
+                            Text("Delete", color = MaterialTheme.colorScheme.primary)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { deleteTarget = null }) {
+                            Text("Cancel")
+                        }
+                    }
+                )
+            }
         }
     }
 }
@@ -1181,7 +1280,8 @@ private fun VideoCollectionView(
     videos: List<AddedVideoEntry>,
     isGridView: Boolean,
     onPlay: (AddedVideoEntry) -> Unit,
-    onRemove: ((AddedVideoEntry) -> Unit)?
+    onRename: ((AddedVideoEntry) -> Unit)? = null,
+    onRemove: ((AddedVideoEntry) -> Unit)? = null
 ) {
     if (isGridView) {
         LazyVerticalGrid(
@@ -1250,11 +1350,20 @@ private fun VideoCollectionView(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        if (onRename != null) {
+                            IconButton(onClick = { onRename(video) }) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Rename",
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
                         if (onRemove != null) {
                             IconButton(onClick = { onRemove(video) }) {
                                 Icon(
                                     imageVector = Icons.Default.Delete,
-                                    contentDescription = "Remove",
+                                    contentDescription = "Delete",
                                     tint = Color(0xFF888888)
                                 )
                             }

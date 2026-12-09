@@ -45,6 +45,13 @@ class LibraryStore(context: Context) {
         saveVideos(getVideos().filterNot { it.uriString == uriString })
     }
 
+    fun renameVideo(oldUriString: String, newUriString: String, newTitle: String) {
+        val updated = getVideos().map {
+            if (it.uriString == oldUriString) AddedVideoEntry(newUriString, newTitle) else it
+        }
+        saveVideos(updated)
+    }
+
     fun getFolders(): List<AddedFolderEntry> {
         val raw = prefs.getString(KEY_FOLDERS, null) ?: return emptyList()
         return runCatching {
