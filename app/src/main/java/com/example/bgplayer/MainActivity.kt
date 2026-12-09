@@ -102,6 +102,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -122,7 +123,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -305,6 +310,28 @@ fun BgPlayerApp(
     var addedFolders by remember { mutableStateOf(libraryStore.getFolders()) }
     var selectedFolder by remember { mutableStateOf<AddedFolderEntry?>(null) }
     var folderVideos by remember { mutableStateOf<List<AddedVideoEntry>>(emptyList()) }
+    var isRefreshingFolder by remember { mutableStateOf(false) }
+
+    fun reloadActiveFolder() {
+        val folder = selectedFolder ?: return
+        isRefreshingFolder = true
+        folderVideos = LibraryStore.queryVideosInFolder(
+            context,
+            Uri.parse(folder.treeUriString)
+        )
+        isRefreshingFolder = false
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, selectedFolder) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && selectedFolder != null) {
+                reloadActiveFolder()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var renameTarget by remember { mutableStateOf<AddedVideoEntry?>(null) }
     var renameText by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<AddedVideoEntry?>(null) }
@@ -1124,16 +1151,11 @@ fun BgPlayerApp(
                 }
                 }
             } else {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "No video playing. Pick a video from Video, Folder, or History.",
-                        color = Color(0xFF999999),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
+                EmptyStateView(
+                    icon = Icons.Default.Movie,
+                    title = "Nothing Playing",
+                    subtitle = "Pick a video from Video, Folder, or History to start watching."
+                )
             }
             }
 
@@ -1146,10 +1168,12 @@ fun BgPlayerApp(
                 when (selectedTab) {
                     1 -> {
                         if (addedVideos.isEmpty()) {
-                            Text(
-                                text = "No videos added yet. Tap 'Add Video' to add local video files.",
-                                color = Color(0xFF999999),
-                                style = MaterialTheme.typography.bodyMedium
+                            EmptyStateView(
+                                icon = Icons.Default.Movie,
+                                title = "No Videos Yet",
+                                subtitle = "Add local video files to build your personal playlist.",
+                                actionLabel = "ADD VIDEO",
+                                onAction = { filePickerLauncher.launch(arrayOf("video/*")) }
                             )
                         } else {
                             VideoCollectionView(
@@ -1173,10 +1197,12 @@ fun BgPlayerApp(
                         val activeFolder = selectedFolder
                         if (activeFolder == null) {
                             if (addedFolders.isEmpty()) {
-                                Text(
-                                    text = "No folders added yet. Tap 'Add Folder' to pick a folder.",
-                                    color = Color(0xFF999999),
-                                    style = MaterialTheme.typography.bodyMedium
+                                EmptyStateView(
+                                    icon = Icons.Default.Folder,
+                                    title = "No Folders Yet",
+                                    subtitle = "Add a folder from your device to browse its videos.",
+                                    actionLabel = "ADD FOLDER",
+                                    onAction = { folderPickerLauncher.launch(null) }
                                 )
                             } else {
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1229,37 +1255,44 @@ fun BgPlayerApp(
                                 }
                             }
                         } else {
-                            if (folderVideos.isEmpty()) {
-                                Text(
-                                    text = "No video files found in this folder.",
-                                    color = Color(0xFF999999),
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            } else {
-                                VideoCollectionView(
-                                    videos = folderVideos,
-                                    isGridView = isGridView,
-                                    onPlay = { entry ->
-                                        selectedTab = 0
-                                        onPlayUri(Uri.parse(entry.uriString), entry.title, 0L)
-                                    },
-                                    onRename = { entry ->
-                                        renameTarget = entry
-                                        renameText = entry.title
-                                    },
-                                    onRemove = { entry ->
-                                        deleteTarget = entry
-                                    }
-                                )
+                            PullToRefreshBox(
+                                isRefreshing = isRefreshingFolder,
+                                onRefresh = { reloadActiveFolder() },
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                if (folderVideos.isEmpty()) {
+                                    EmptyStateView(
+                                        icon = Icons.Default.FolderOpen,
+                                        title = "Empty Folder",
+                                        subtitle = "No video files were found in this folder.",
+                                        actionLabel = "TRY AGAIN",
+                                        onAction = { reloadActiveFolder() }
+                                    )
+                                } else {
+                                    VideoCollectionView(
+                                        videos = folderVideos,
+                                        isGridView = isGridView,
+                                        onPlay = { entry ->
+                                            requestPlay(Uri.parse(entry.uriString), entry.title)
+                                        },
+                                        onRename = { entry ->
+                                            renameTarget = entry
+                                            renameText = entry.title
+                                        },
+                                        onRemove = { entry ->
+                                            deleteTarget = entry
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
                     else -> {
                     if (historyEntries.isEmpty()) {
-                        Text(
-                            text = "No playback history yet.",
-                            color = Color(0xFF999999),
-                            style = MaterialTheme.typography.bodyMedium
+                        EmptyStateView(
+                            icon = Icons.Default.History,
+                            title = "No History Yet",
+                            subtitle = "Videos you watch will appear here so you can resume anytime."
                         )
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1459,6 +1492,59 @@ fun BgPlayerApp(
                         }
                     }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyStateView(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color(0xFF5A5E70),
+                modifier = Modifier.size(72.dp)
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFFE0E2EC),
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF8E92A4),
+                textAlign = TextAlign.Center
+            )
+            if (actionLabel != null && onAction != null) {
+                Spacer(Modifier.height(16.dp))
+                TextButton(onClick = onAction) {
+                    Text(
+                        text = actionLabel,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }
