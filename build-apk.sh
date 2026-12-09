@@ -21,9 +21,13 @@ case "$BUILD_TYPE" in
     ;;
 esac
 
+VERSION_NAME="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+VERSION_NAME="${VERSION_NAME:-1.0}"
+OUT_NAME="DrStrangePlayer.v${VERSION_NAME}.apk"
+
 if [[ -f "$APK_PATH" ]]; then
-  cp "$APK_PATH" "$SCRIPT_DIR/"
-  echo "APK built successfully: $SCRIPT_DIR/$(basename "$APK_PATH")"
+  cp "$APK_PATH" "$SCRIPT_DIR/$OUT_NAME"
+  echo "APK built successfully: $SCRIPT_DIR/$OUT_NAME"
 else
   echo "Build finished, check app/build/outputs/apk/ for output."
 fi
