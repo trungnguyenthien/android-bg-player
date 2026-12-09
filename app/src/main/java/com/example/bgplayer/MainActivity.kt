@@ -52,6 +52,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Brightness6
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
@@ -60,6 +61,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -90,7 +92,10 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Tab
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -531,7 +536,9 @@ fun BgPlayerApp(
                     )
                 } else {
                     TopAppBar(
-                        title = { Text("DrStrange Player") },
+                        title = {
+                            Text(if (selectedTab == 3) "History" else "DrStrange Player")
+                        },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = Color(0xFF14161F),
                             titleContentColor = Color(0xFFF2F3F7)
@@ -541,7 +548,7 @@ fun BgPlayerApp(
                                 1 -> {
                                     IconButton(onClick = { filePickerLauncher.launch(arrayOf("video/*")) }) {
                                         Icon(
-                                            Icons.Default.Add,
+                                            Icons.Default.LibraryAdd,
                                             contentDescription = "Add Video",
                                             tint = MaterialTheme.colorScheme.primary
                                         )
@@ -557,10 +564,20 @@ fun BgPlayerApp(
                                 2 -> {
                                     IconButton(onClick = { folderPickerLauncher.launch(null) }) {
                                         Icon(
-                                            Icons.Default.Add,
+                                            Icons.Default.CreateNewFolder,
                                             contentDescription = "Add Folder",
                                             tint = MaterialTheme.colorScheme.secondary
                                         )
+                                    }
+                                }
+                                3 -> {
+                                    if (historyEntries.isNotEmpty()) {
+                                        TextButton(onClick = {
+                                            historyStore.clearHistory()
+                                            historyEntries = emptyList()
+                                        }) {
+                                            Text("Clear All", color = MaterialTheme.colorScheme.primary)
+                                        }
                                     }
                                 }
                                 else -> {
@@ -1145,7 +1162,8 @@ fun BgPlayerApp(
                                     renameText = entry.title
                                 },
                                 onRemove = { entry ->
-                                    deleteTarget = entry
+                                    libraryStore.removeVideo(entry.uriString)
+                                    addedVideos = libraryStore.getVideos()
                                 }
                             )
                         }
@@ -1236,28 +1254,6 @@ fun BgPlayerApp(
                         }
                     }
                     else -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Playback History",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White
-                        )
-                        if (historyEntries.isNotEmpty()) {
-                            TextButton(onClick = {
-                                historyStore.clearHistory()
-                                historyEntries = emptyList()
-                            }) {
-                                Text("Clear All")
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
                     if (historyEntries.isEmpty()) {
                         Text(
                             text = "No playback history yet.",
@@ -1267,56 +1263,78 @@ fun BgPlayerApp(
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(historyEntries, key = { it.uriString }) { entry ->
-                                Card(
-                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF18181B)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable {
-                                            selectedTab = 0
-                                            onPlayUri(
-                                                Uri.parse(entry.uriString),
-                                                entry.title,
-                                                entry.positionMs
-                                            )
-                                        }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.History,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(28.dp)
-                                        )
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = entry.title,
-                                                color = Color.White,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            val posText = formatDuration(entry.positionMs)
-                                            val durText = if (entry.durationMs > 0L) " / ${formatDuration(entry.durationMs)}" else ""
-                                            Text(
-                                                text = "Resume at $posText$durText",
-                                                color = Color(0xFF999999),
-                                                style = MaterialTheme.typography.bodySmall
-                                            )
-                                        }
-                                        IconButton(onClick = {
+                                val dismissState = rememberSwipeToDismissBoxState(
+                                    confirmValueChange = { value ->
+                                        if (value == SwipeToDismissBoxValue.StartToEnd) {
                                             historyStore.removeEntry(entry.uriString)
                                             historyEntries = historyStore.getHistory()
-                                        }) {
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                )
+                                SwipeToDismissBox(
+                                    state = dismissState,
+                                    enableDismissFromEndToStart = false,
+                                    backgroundContent = {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                                                .padding(horizontal = 16.dp),
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
                                             Icon(
                                                 imageVector = Icons.Default.Delete,
-                                                contentDescription = "Remove",
-                                                tint = Color(0xFF888888)
+                                                contentDescription = "Remove from history",
+                                                tint = MaterialTheme.colorScheme.primary
                                             )
+                                        }
+                                    }
+                                ) {
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = Color(0xFF18181B)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                selectedTab = 0
+                                                onPlayUri(
+                                                    Uri.parse(entry.uriString),
+                                                    entry.title,
+                                                    entry.positionMs
+                                                )
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.History,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(28.dp)
+                                            )
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = entry.title,
+                                                    color = Color.White,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                val posText = formatDuration(entry.positionMs)
+                                                val durText = if (entry.durationMs > 0L) " / ${formatDuration(entry.durationMs)}" else ""
+                                                Text(
+                                                    text = "Resume at $posText$durText",
+                                                    color = Color(0xFF999999),
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1494,49 +1512,75 @@ private fun VideoCollectionView(
     } else {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(videos, key = { it.uriString }) { video ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF181A24)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onPlay(video) }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Movie,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(28.dp)
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = video.title,
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (onRename != null) {
-                            IconButton(onClick = { onRename(video) }) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = "Rename",
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
+                val dismissState = rememberSwipeToDismissBoxState(
+                    confirmValueChange = { value ->
+                        when (value) {
+                            SwipeToDismissBoxValue.EndToStart -> {
+                                onRename?.invoke(video)
+                                false
                             }
+                            SwipeToDismissBoxValue.StartToEnd -> {
+                                onRemove?.invoke(video)
+                                false
+                            }
+                            SwipeToDismissBoxValue.Settled -> false
                         }
-                        if (onRemove != null) {
-                            IconButton(onClick = { onRemove(video) }) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = "Delete",
-                                    tint = Color(0xFF888888)
-                                )
-                            }
+                    }
+                )
+                SwipeToDismissBox(
+                    state = dismissState,
+                    enableDismissFromStartToEnd = onRemove != null,
+                    enableDismissFromEndToStart = onRename != null,
+                    backgroundContent = {
+                        val dir = dismissState.dismissDirection
+                        val isDelete = dir == SwipeToDismissBoxValue.StartToEnd
+                        val bgColor = if (isDelete) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                        } else {
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(bgColor)
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = if (isDelete) Alignment.CenterStart else Alignment.CenterEnd
+                        ) {
+                            Icon(
+                                imageVector = if (isDelete) Icons.Default.Delete else Icons.Default.Edit,
+                                contentDescription = null,
+                                tint = if (isDelete) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                ) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF181A24)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onPlay(video) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Movie,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = video.title,
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
