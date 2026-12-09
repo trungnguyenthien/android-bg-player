@@ -537,12 +537,41 @@ fun BgPlayerApp(
                             titleContentColor = Color(0xFFF2F3F7)
                         ),
                         actions = {
-                            IconButton(onClick = { filePickerLauncher.launch(arrayOf("video/*")) }) {
-                                Icon(
-                                    Icons.Default.FolderOpen,
-                                    contentDescription = "Open video file",
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
+                            when (selectedTab) {
+                                1 -> {
+                                    IconButton(onClick = { filePickerLauncher.launch(arrayOf("video/*")) }) {
+                                        Icon(
+                                            Icons.Default.Add,
+                                            contentDescription = "Add Video",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    IconButton(onClick = { isGridView = !isGridView }) {
+                                        Icon(
+                                            imageVector = if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
+                                            contentDescription = if (isGridView) "Switch to list" else "Switch to grid",
+                                            tint = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                }
+                                2 -> {
+                                    IconButton(onClick = { folderPickerLauncher.launch(null) }) {
+                                        Icon(
+                                            Icons.Default.Add,
+                                            contentDescription = "Add Folder",
+                                            tint = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    IconButton(onClick = { filePickerLauncher.launch(arrayOf("video/*")) }) {
+                                        Icon(
+                                            Icons.Default.FolderOpen,
+                                            contentDescription = "Open video file",
+                                            tint = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                }
                             }
                         }
                     )
@@ -1091,31 +1120,6 @@ fun BgPlayerApp(
             ) {
                 when (selectedTab) {
                     1 -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            FilledTonalButton(
-                                onClick = { filePickerLauncher.launch(arrayOf("video/*")) },
-                                colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                                    contentColor = MaterialTheme.colorScheme.primary
-                                )
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Add Video")
-                            }
-                            IconButton(onClick = { isGridView = !isGridView }) {
-                                Icon(
-                                    imageVector = if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
-                                    contentDescription = if (isGridView) "Switch to list" else "Switch to grid",
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
                         if (addedVideos.isEmpty()) {
                             Text(
                                 text = "No videos added yet. Tap 'Add Video' to add local video files.",
@@ -1142,24 +1146,6 @@ fun BgPlayerApp(
                     2 -> {
                         val activeFolder = selectedFolder
                         if (activeFolder == null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Start,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                FilledTonalButton(
-                                    onClick = { folderPickerLauncher.launch(null) },
-                                    colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f),
-                                        contentColor = MaterialTheme.colorScheme.secondary
-                                    )
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Add Folder")
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
                             if (addedFolders.isEmpty()) {
                                 Text(
                                     text = "No folders added yet. Tap 'Add Folder' to pick a folder.",
