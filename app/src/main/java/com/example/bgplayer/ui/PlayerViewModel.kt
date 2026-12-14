@@ -24,22 +24,27 @@ data class PlayerUiState(
     val selectedFolder: AddedFolderEntry? = null,
     val folderVideos: List<AddedVideoEntry> = emptyList(),
     val isRefreshingFolder: Boolean = false,
+    val showHistoryScreen: Boolean = false,
     val historyEntries: List<HistoryEntry> = emptyList(),
     val renameTarget: AddedVideoEntry? = null,
     val deleteTarget: AddedVideoEntry? = null,
-    val resumePromptTarget: HistoryEntry? = null
+    val resumePromptTarget: HistoryEntry? = null,
+    val resumeOnStart: Boolean = false
 )
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
 
     private val libraryStore = LibraryStore(application)
     private val historyStore = PlaybackHistoryStore(application)
+    private val settingsPrefs =
+        application.getSharedPreferences("bg_player_settings", android.content.Context.MODE_PRIVATE)
 
     private val _uiState = MutableStateFlow(
         PlayerUiState(
             addedVideos = libraryStore.getVideos(),
             addedFolders = libraryStore.getFolders(),
-            historyEntries = historyStore.getHistory()
+            historyEntries = historyStore.getHistory(),
+            resumeOnStart = settingsPrefs.getBoolean(KEY_RESUME_ON_START, false)
         )
     )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
@@ -48,9 +53,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { state ->
             state.copy(
                 selectedTab = tab,
-                historyEntries = if (tab == 3) historyStore.getHistory() else state.historyEntries
+                showHistoryScreen = false
             )
         }
+    }
+
+    fun openHistory() {
+        _uiState.update {
+            it.copy(
+                showHistoryScreen = true,
+                historyEntries = historyStore.getHistory()
+            )
+        }
+    }
+
+    fun closeHistory() {
+        _uiState.update { it.copy(showHistoryScreen = false) }
     }
 
     fun toggleGridView() {
@@ -63,7 +81,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun addVideo(uriString: String, title: String) {
         libraryStore.addVideo(uriString, title)
-        _uiState.update { it.copy(addedVideos = libraryStore.getVideos(), selectedTab = 0) }
+        _uiState.update { it.copy(addedVideos = libraryStore.getVideos()) }
     }
 
     fun removeVideoFromList(uriString: String) {
@@ -217,5 +235,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val entry = _uiState.value.resumePromptTarget ?: return
         _uiState.update { it.copy(selectedTab = 0, resumePromptTarget = null) }
         onPlay(Uri.parse(entry.uriString), entry.title, 0L)
+    }
+
+    fun setResumeOnStart(enabled: Boolean) {
+        settingsPrefs.edit().putBoolean(KEY_RESUME_ON_START, enabled).apply()
+        _uiState.update { it.copy(resumeOnStart = enabled) }
+    }
+
+    companion object {
+        private const val KEY_RESUME_ON_START = "resume_on_start"
     }
 }

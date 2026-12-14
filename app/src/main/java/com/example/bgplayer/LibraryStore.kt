@@ -8,7 +8,8 @@ import org.json.JSONObject
 
 data class AddedVideoEntry(
     val uriString: String,
-    val title: String
+    val title: String,
+    val lastModified: Long = 0L
 )
 
 data class AddedFolderEntry(
@@ -109,7 +110,8 @@ class LibraryStore(context: Context) {
             val projection = arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED
             )
             val results = mutableListOf<AddedVideoEntry>()
             runCatching {
@@ -117,18 +119,20 @@ class LibraryStore(context: Context) {
                     val idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                     val nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                     val mimeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    val modCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
                     while (cursor.moveToNext()) {
                         val mime = cursor.getString(mimeCol) ?: ""
                         if (mime.startsWith("video/")) {
                             val childId = cursor.getString(idCol)
                             val name = cursor.getString(nameCol) ?: "Video"
+                            val lastMod = if (modCol >= 0) cursor.getLong(modCol) else 0L
                             val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
-                            results.add(AddedVideoEntry(childUri.toString(), name))
+                            results.add(AddedVideoEntry(childUri.toString(), name, lastMod))
                         }
                     }
                 }
             }
-            return results.sortedBy { it.title.lowercase() }
+            return results.sortedByDescending { it.lastModified }
         }
     }
 }
