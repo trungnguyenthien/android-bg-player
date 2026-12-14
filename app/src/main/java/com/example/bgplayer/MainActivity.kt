@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Fullscreen
@@ -69,10 +70,12 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
@@ -108,6 +111,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -146,6 +150,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class LocalVideo(val uri: Uri, val title: String, val durationMs: Long)
@@ -344,6 +349,9 @@ fun BgPlayerApp(
     var sliderPosMs by remember { mutableStateOf(0f) }
     var seekPreviewBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var seekPreviewTargetMs by remember { mutableStateOf<Long?>(null) }
+    var isRecordingClip by remember { mutableStateOf(false) }
+    var recordStartMs by remember { mutableStateOf(0L) }
+    val coroutineScope = rememberCoroutineScope()
 
     val currentIsFullscreen by rememberUpdatedState(isFullscreen)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1810,6 +1818,91 @@ fun BgPlayerApp(
                                                     else Icons.Default.PlayArrow,
                                             contentDescription = if (isPlaying) "Pause" else "Play",
                                             tint = Color.White
+                                    )
+                                }
+                                IconButton(
+                                        onClick = {
+                                            val uri = controller.currentMediaItem?.localConfiguration?.uri
+                                            if (uri != null) {
+                                                val pos = controller.currentPosition
+                                                coroutineScope.launch {
+                                                    val ok =
+                                                            withContext(Dispatchers.IO) {
+                                                                MediaCaptureHelper.captureFrameToGallery(
+                                                                        context,
+                                                                        uri,
+                                                                        pos
+                                                                )
+                                                            }
+                                                    val msg =
+                                                            if (ok) "Saved screenshot to Pictures/DrStrangePlayer"
+                                                            else "Failed to capture screenshot"
+                                                    android.widget.Toast.makeText(
+                                                                    context,
+                                                                    msg,
+                                                                    android.widget.Toast.LENGTH_SHORT
+                                                            )
+                                                            .show()
+                                                }
+                                            }
+                                        }
+                                ) {
+                                    Icon(
+                                            imageVector = Icons.Default.PhotoCamera,
+                                            contentDescription = "Capture Video Image",
+                                            tint = Color.White
+                                    )
+                                }
+                                IconButton(
+                                        onClick = {
+                                            val uri = controller.currentMediaItem?.localConfiguration?.uri
+                                            if (uri != null) {
+                                                if (!isRecordingClip) {
+                                                    recordStartMs = controller.currentPosition
+                                                    isRecordingClip = true
+                                                    android.widget.Toast.makeText(
+                                                                    context,
+                                                                    "Recording clip started",
+                                                                    android.widget.Toast.LENGTH_SHORT
+                                                            )
+                                                            .show()
+                                                } else {
+                                                    val endMs = controller.currentPosition
+                                                    val startMs = recordStartMs
+                                                    isRecordingClip = false
+                                                    coroutineScope.launch {
+                                                        val ok =
+                                                                withContext(Dispatchers.IO) {
+                                                                    MediaCaptureHelper.trimVideoClipToGallery(
+                                                                            context,
+                                                                            uri,
+                                                                            startMs,
+                                                                            endMs
+                                                                    )
+                                                                }
+                                                        val msg =
+                                                                if (ok) "Saved clip to Movies/DrStrangePlayer"
+                                                                else "Failed to save clip"
+                                                        android.widget.Toast.makeText(
+                                                                        context,
+                                                                        msg,
+                                                                        android.widget.Toast.LENGTH_SHORT
+                                                                )
+                                                                .show()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                ) {
+                                    Icon(
+                                            imageVector =
+                                                    if (isRecordingClip) Icons.Default.Stop
+                                                    else Icons.Default.FiberManualRecord,
+                                            contentDescription =
+                                                    if (isRecordingClip) "Stop Recording" else "Record Clip",
+                                            tint =
+                                                    if (isRecordingClip) Color(0xFFFF3B30)
+                                                    else Color.White
                                     )
                                 }
                                 IconButton(onClick = { playerViewModel.setFullscreen(true) }) {
