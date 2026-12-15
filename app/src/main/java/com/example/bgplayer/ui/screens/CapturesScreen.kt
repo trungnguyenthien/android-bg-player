@@ -7,19 +7,31 @@ import android.provider.MediaStore
 import android.util.Size
 import android.view.LayoutInflater
 import android.widget.FrameLayout
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -28,22 +40,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,9 +69,13 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -73,10 +84,14 @@ import com.example.bgplayer.CapturedMediaItem
 import com.example.bgplayer.R
 import com.example.bgplayer.ui.components.EmptyStateView
 import com.example.bgplayer.ui.components.PlaybackProgressBar
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private val TopSheetBackground = Color(0xFF0B132B)
+private val TopSheetMediaBackground = Color(0xFF070D1D)
 
 @Composable
 fun CapturesScreen(
@@ -230,20 +245,118 @@ private fun CapturedMediaThumbnail(item: CapturedMediaItem, modifier: Modifier =
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CapturedImageViewerSheet(item: CapturedMediaItem, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+private fun TopSheetOverlay(
+    onBeforeDismiss: () -> Unit = {},
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
     val coroutineScope = rememberCoroutineScope()
     val sheetHeight = (LocalConfiguration.current.screenHeightDp * 0.66f).dp
+    val sheetHeightPx = with(LocalDensity.current) { sheetHeight.toPx() }.coerceAtLeast(1f)
+    val offsetY = remember { Animatable(-sheetHeightPx) }
+    var isDismissing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        offsetY.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+        )
+    }
 
     fun dismissAnimated() {
-        coroutineScope.launch { sheetState.hide() }.invokeOnCompletion {
-            if (!sheetState.isVisible) onDismiss()
+        if (isDismissing) return
+        isDismissing = true
+        onBeforeDismiss()
+        coroutineScope.launch {
+            offsetY.animateTo(
+                targetValue = -sheetHeightPx,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+            )
+            onDismiss()
         }
     }
 
+    val progress = (1f - (-offsetY.value / sheetHeightPx)).coerceIn(0f, 1f)
+    val draggableState =
+        rememberDraggableState { delta ->
+            if (!isDismissing) {
+                coroutineScope.launch {
+                    val next = (offsetY.value + delta).coerceIn(-sheetHeightPx, 0f)
+                    offsetY.snapTo(next)
+                }
+            }
+        }
+
+    Dialog(
+        onDismissRequest = { dismissAnimated() },
+        properties =
+            DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier =
+                    Modifier.fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.65f * progress))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { dismissAnimated() }
+            )
+            Column(
+                modifier =
+                    Modifier.align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(sheetHeight)
+                        .offset { IntOffset(0, offsetY.value.roundToInt()) }
+                        .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
+                        .background(TopSheetBackground)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {}
+                        .draggable(
+                            state = draggableState,
+                            orientation = Orientation.Vertical,
+                            onDragStopped = { velocity ->
+                                if (offsetY.value < -sheetHeightPx * 0.2f || velocity < -600f) {
+                                    dismissAnimated()
+                                } else {
+                                    coroutineScope.launch {
+                                        offsetY.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec =
+                                                spring(stiffness = Spring.StiffnessMediumLow)
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                        .statusBarsPadding()
+            ) {
+                content()
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier =
+                            Modifier.size(width = 40.dp, height = 4.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF5C6B8A))
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CapturedImageViewerSheet(item: CapturedMediaItem, onDismiss: () -> Unit) {
+    val context = LocalContext.current
     val imageBitmap by
         produceState<ImageBitmap?>(initialValue = null, item.uri) {
             value =
@@ -256,48 +369,38 @@ private fun CapturedImageViewerSheet(item: CapturedMediaItem, onDismiss: () -> U
                 }
         }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        containerColor = Color(0xFF14161F),
-        scrimColor = Color.Black.copy(alpha = 0.65f),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Color(0xFF6A6E82)) }
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().height(sheetHeight)) {
-            SheetViewerHeader(
-                title = item.name,
-                onClose = { dismissAnimated() }
-            )
-            Box(
-                modifier = Modifier.fillMaxWidth().weight(1f).background(Color.Black),
-                contentAlignment = Alignment.Center
-            ) {
-                val bmp = imageBitmap
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp,
-                        contentDescription = item.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.secondary)
-                }
+    TopSheetOverlay(onDismiss = onDismiss) {
+        Text(
+            text = item.name,
+            color = Color.White,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+        Box(
+            modifier = Modifier.fillMaxWidth().weight(1f).background(TopSheetMediaBackground),
+            contentAlignment = Alignment.Center
+        ) {
+            val bmp = imageBitmap
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp,
+                    contentDescription = item.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.secondary)
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun SimpleRecordedVideoPlayerSheet(item: CapturedMediaItem, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val coroutineScope = rememberCoroutineScope()
-    val sheetHeight = (LocalConfiguration.current.screenHeightDp * 0.66f).dp
-
     val clipPlayer =
         remember(item.uri) {
             ExoPlayer.Builder(context).build().apply {
@@ -313,13 +416,6 @@ private fun SimpleRecordedVideoPlayerSheet(item: CapturedMediaItem, onDismiss: (
     var totalDurMs by remember(clipPlayer) { mutableStateOf(0L) }
     var isDraggingSlider by remember(clipPlayer) { mutableStateOf(false) }
     var sliderPosMs by remember(clipPlayer) { mutableStateOf(0f) }
-
-    fun dismissAnimated() {
-        clipPlayer.pause()
-        coroutineScope.launch { sheetState.hide() }.invokeOnCompletion {
-            if (!sheetState.isVisible) onDismiss()
-        }
-    }
 
     DisposableEffect(clipPlayer) {
         val listener =
@@ -349,157 +445,127 @@ private fun SimpleRecordedVideoPlayerSheet(item: CapturedMediaItem, onDismiss: (
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        containerColor = Color(0xFF14161F),
-        scrimColor = Color.Black.copy(alpha = 0.65f),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Color(0xFF6A6E82)) }
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().height(sheetHeight)) {
-            SheetViewerHeader(
-                title = item.name,
-                onClose = { dismissAnimated() }
-            )
-            Box(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .weight(1f)
-                        .background(Color.Black)
-                        .clickable {
-                            if (clipPlayer.isPlaying) clipPlayer.pause() else clipPlayer.play()
-                        },
-                contentAlignment = Alignment.Center
-            ) {
-                AndroidView(
-                    factory = { ctx ->
-                        val view =
-                            LayoutInflater.from(ctx).inflate(
-                                R.layout.view_texture_player,
-                                FrameLayout(ctx),
-                                false
-                            ) as PlayerView
-                        view.apply {
-                            useController = false
-                            keepScreenOn = true
-                            isClickable = false
-                            isFocusable = false
-                            setOnTouchListener { _, _ -> false }
-                            player = clipPlayer
-                        }
-                    },
-                    update = { playerView ->
-                        if (playerView.player !== clipPlayer) {
-                            playerView.player = clipPlayer
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-                if (!isPlaying) {
-                    Box(
-                        modifier =
-                            Modifier.size(56.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.6f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = "Play",
-                            tint = Color.White,
-                            modifier = Modifier.size(34.dp)
-                        )
-                    }
-                }
-            }
-            Column(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .background(Color(0xFF14161F))
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                PlaybackProgressBar(
-                    currentPosMs = currentPosMs,
-                    totalDurMs = totalDurMs,
-                    isDragging = isDraggingSlider,
-                    sliderPosMs = sliderPosMs,
-                    onValueChange = {
-                        isDraggingSlider = true
-                        sliderPosMs = it
-                    },
-                    onValueChangeFinished = {
-                        clipPlayer.seekTo(sliderPosMs.toLong())
-                        currentPosMs = sliderPosMs.toLong()
-                        isDraggingSlider = false
-                    },
-                    sliderHeight = 20.dp,
-                    timeTextColor = Color(0xFFCCCCCC)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (clipPlayer.isPlaying) clipPlayer.pause() else clipPlayer.play()
-                        }
-                    ) {
-                        Icon(
-                            imageVector =
-                                if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color.White,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            val nextMuted = !isMuted
-                            clipPlayer.volume = if (nextMuted) 0f else 1f
-                            isMuted = nextMuted
-                        }
-                    ) {
-                        Icon(
-                            imageVector =
-                                if (isMuted) Icons.AutoMirrored.Filled.VolumeOff
-                                else Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = if (isMuted) "Unmute" else "Mute",
-                            tint =
-                                if (isMuted) MaterialTheme.colorScheme.error else Color.White
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SheetViewerHeader(
-    title: String,
-    onClose: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+    TopSheetOverlay(
+        onBeforeDismiss = { clipPlayer.pause() },
+        onDismiss = onDismiss
     ) {
         Text(
-            text = title,
+            text = item.name,
             color = Color.White,
             style = MaterialTheme.typography.titleSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
         )
-        IconButton(onClick = onClose) {
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = "Close",
-                tint = Color.White
+        Box(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .weight(1f)
+                    .background(TopSheetMediaBackground)
+                    .clickable {
+                        if (clipPlayer.isPlaying) clipPlayer.pause() else clipPlayer.play()
+                    },
+            contentAlignment = Alignment.Center
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    val view =
+                        LayoutInflater.from(ctx).inflate(
+                            R.layout.view_texture_player,
+                            FrameLayout(ctx),
+                            false
+                        ) as PlayerView
+                    view.apply {
+                        useController = false
+                        keepScreenOn = true
+                        isClickable = false
+                        isFocusable = false
+                        setOnTouchListener { _, _ -> false }
+                        player = clipPlayer
+                    }
+                },
+                update = { playerView ->
+                    if (playerView.player !== clipPlayer) {
+                        playerView.player = clipPlayer
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
             )
+            if (!isPlaying) {
+                Box(
+                    modifier =
+                        Modifier.size(56.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.6f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = "Play",
+                        tint = Color.White,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+            }
+        }
+        Column(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .background(TopSheetBackground)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+        ) {
+            PlaybackProgressBar(
+                currentPosMs = currentPosMs,
+                totalDurMs = totalDurMs,
+                isDragging = isDraggingSlider,
+                sliderPosMs = sliderPosMs,
+                onValueChange = {
+                    isDraggingSlider = true
+                    sliderPosMs = it
+                },
+                onValueChangeFinished = {
+                    clipPlayer.seekTo(sliderPosMs.toLong())
+                    currentPosMs = sliderPosMs.toLong()
+                    isDraggingSlider = false
+                },
+                sliderHeight = 20.dp,
+                timeTextColor = Color(0xFFCCCCCC)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = {
+                        if (clipPlayer.isPlaying) clipPlayer.pause() else clipPlayer.play()
+                    }
+                ) {
+                    Icon(
+                        imageVector =
+                            if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        tint = Color.White,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        val nextMuted = !isMuted
+                        clipPlayer.volume = if (nextMuted) 0f else 1f
+                        isMuted = nextMuted
+                    }
+                ) {
+                    Icon(
+                        imageVector =
+                            if (isMuted) Icons.AutoMirrored.Filled.VolumeOff
+                            else Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = if (isMuted) "Unmute" else "Mute",
+                        tint =
+                            if (isMuted) MaterialTheme.colorScheme.error else Color.White
+                    )
+                }
+            }
         }
     }
 }
