@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -56,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -182,8 +185,13 @@ fun VideoCollectionView(
                 videos.groupBy { it.title.take(groupPrefixLength) }
             }
         val expandedGroups = remember { mutableStateMapOf<String, Boolean>() }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            grouped.forEach { (prefix, groupVideos) ->
+        LazyColumn {
+            grouped.entries.forEachIndexed { groupIndex, (prefix, groupVideos) ->
+                if (groupIndex > 0) {
+                    item(key = "spacer_$groupIndex") {
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
                 if (groupVideos.size > 1) {
                     val isExpanded = expandedGroups[prefix] ?: false
                     item(key = "group_$prefix") {
@@ -227,17 +235,28 @@ fun VideoCollectionView(
                         }
                     }
                     if (isExpanded) {
-                        items(groupVideos, key = { it.uriString }) { video ->
+                        itemsIndexed(groupVideos, key = { _, it -> it.uriString }) {
+                            childIndex,
+                            video
+                            ->
                             val suffix =
                                 video.title.drop(groupPrefixLength).ifEmpty { video.title }
-                            VideoSwipeRow(
-                                video = video,
-                                displayTitle = "...$suffix",
-                                onPlay = onPlay,
-                                onRename = onRename,
-                                onRemove = onRemove,
-                                modifier = Modifier.padding(start = 16.dp)
-                            )
+                            Column(modifier = Modifier.padding(start = 16.dp)) {
+                                if (childIndex > 0) {
+                                    HorizontalDivider(
+                                        thickness = 0.5.dp,
+                                        color = Color(0xFF262938)
+                                    )
+                                }
+                                VideoSwipeRow(
+                                    video = video,
+                                    displayTitle = "...$suffix",
+                                    onPlay = onPlay,
+                                    onRename = onRename,
+                                    onRemove = onRemove,
+                                    isGroupedChild = true
+                                )
+                            }
                         }
                     }
                 } else {
@@ -262,8 +281,10 @@ private fun VideoSwipeRow(
     onPlay: (AddedVideoEntry) -> Unit,
     onRename: ((AddedVideoEntry) -> Unit)?,
     onRemove: ((AddedVideoEntry) -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isGroupedChild: Boolean = false
 ) {
+    val rowShape = if (isGroupedChild) RectangleShape else RoundedCornerShape(10.dp)
     val dismissState =
         rememberSwipeToDismissBoxState(
             confirmValueChange = { value ->
@@ -297,7 +318,7 @@ private fun VideoSwipeRow(
             Box(
                 modifier =
                     Modifier.fillMaxSize()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(rowShape)
                         .background(bgColor)
                         .padding(horizontal = 16.dp),
                 contentAlignment =
@@ -317,27 +338,43 @@ private fun VideoSwipeRow(
         }
     ) {
         Card(
+            shape = rowShape,
             colors = CardDefaults.cardColors(containerColor = Color(0xFF181A24)),
             modifier =
                 Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(rowShape)
                     .clickable { onPlay(video) }
         ) {
             Row(
-                modifier = Modifier.padding(12.dp),
+                modifier =
+                    if (isGroupedChild) {
+                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    } else {
+                        Modifier.padding(12.dp)
+                    },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Default.Movie,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
+                    tint =
+                        if (isGroupedChild) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                    modifier = Modifier.size(if (isGroupedChild) 20.dp else 28.dp)
                 )
                 Spacer(Modifier.width(12.dp))
                 Text(
                     text = displayTitle,
                     color = Color.White,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style =
+                        if (isGroupedChild) {
+                            MaterialTheme.typography.bodyMedium
+                        } else {
+                            MaterialTheme.typography.bodyLarge
+                        },
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
