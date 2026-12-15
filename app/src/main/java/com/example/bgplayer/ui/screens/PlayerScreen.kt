@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -92,6 +93,7 @@ fun PlayerScreen(
     controller: MediaController?,
     isFullscreen: Boolean,
     isPlaying: Boolean,
+    isEnded: Boolean,
     hasMediaItem: Boolean,
     currentTitle: String?,
     playbackSpeed: Float,
@@ -123,9 +125,22 @@ fun PlayerScreen(
     val currentOnSetFullscreen by rememberUpdatedState(onSetFullscreen)
 
     fun resumeWithRewind(c: MediaController) {
-        c.seekTo((c.currentPosition - 1000L).coerceAtLeast(0L))
+        if (c.playbackState == Player.STATE_ENDED) {
+            c.seekTo(0L)
+        } else {
+            c.seekTo((c.currentPosition - 1000L).coerceAtLeast(0L))
+        }
         c.play()
     }
+
+    fun playOrReplay(c: MediaController) {
+        if (c.playbackState == Player.STATE_ENDED) {
+            c.seekTo(0L)
+        }
+        c.play()
+    }
+
+    val showReplay = isEnded && !isLooping
 
     LaunchedEffect(controller, isFullscreen) {
         while (controller != null) {
@@ -436,8 +451,9 @@ fun PlayerScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = "Play",
+                            imageVector =
+                                if (showReplay) Icons.Default.Replay else Icons.Default.PlayArrow,
+                            contentDescription = if (showReplay) "Replay" else "Play",
                             tint = Color.White,
                             modifier = Modifier.size(40.dp)
                         )
@@ -571,14 +587,22 @@ fun PlayerScreen(
                                 IconButton(
                                     onClick = {
                                         if (controller.isPlaying) controller.pause()
-                                        else controller.play()
+                                        else playOrReplay(controller)
                                     }
                                 ) {
                                     Icon(
                                         imageVector =
-                                            if (isPlaying) Icons.Default.Pause
-                                            else Icons.Default.PlayArrow,
-                                        contentDescription = if (isPlaying) "Pause" else "Play",
+                                            when {
+                                                showReplay -> Icons.Default.Replay
+                                                isPlaying -> Icons.Default.Pause
+                                                else -> Icons.Default.PlayArrow
+                                            },
+                                        contentDescription =
+                                            when {
+                                                showReplay -> "Replay"
+                                                isPlaying -> "Pause"
+                                                else -> "Play"
+                                            },
                                         tint = Color.White,
                                         modifier = Modifier.size(32.dp)
                                     )
@@ -775,14 +799,22 @@ fun PlayerScreen(
                         IconButton(
                             onClick = {
                                 if (controller.isPlaying) controller.pause()
-                                else controller.play()
+                                else playOrReplay(controller)
                             }
                         ) {
                             Icon(
                                 imageVector =
-                                    if (isPlaying) Icons.Default.Pause
-                                    else Icons.Default.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                    when {
+                                        showReplay -> Icons.Default.Replay
+                                        isPlaying -> Icons.Default.Pause
+                                        else -> Icons.Default.PlayArrow
+                                    },
+                                contentDescription =
+                                    when {
+                                        showReplay -> "Replay"
+                                        isPlaying -> "Pause"
+                                        else -> "Play"
+                                    },
                                 tint = Color.White
                             )
                         }

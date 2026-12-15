@@ -97,6 +97,7 @@ fun BgPlayerApp(
     val historyEntries = uiState.historyEntries
 
     var isPlaying by remember { mutableStateOf(false) }
+    var isEnded by remember { mutableStateOf(false) }
     var currentTitle by remember { mutableStateOf<String?>(null) }
     var hasMediaItem by remember { mutableStateOf(false) }
     var playbackSpeed by remember { mutableStateOf(1.0f) }
@@ -189,6 +190,9 @@ fun BgPlayerApp(
         } else {
             val syncState = {
                 isPlaying = controller.isPlaying
+                isEnded =
+                    controller.playbackState == Player.STATE_ENDED &&
+                        controller.repeatMode != Player.REPEAT_MODE_ONE
                 hasMediaItem = controller.mediaItemCount > 0
                 playbackSpeed = controller.playbackParameters.speed
                 isLooping = controller.repeatMode == Player.REPEAT_MODE_ONE
@@ -206,6 +210,8 @@ fun BgPlayerApp(
                         syncState()
 
                     override fun onPlaybackStateChanged(playbackState: Int) = syncState()
+
+                    override fun onRepeatModeChanged(repeatMode: Int) = syncState()
 
                     override fun onVideoSizeChanged(videoSize: VideoSize) {
                         if (videoSize.width > 0 && videoSize.height > 0) {
@@ -337,6 +343,7 @@ fun BgPlayerApp(
                         controller = controller,
                         isFullscreen = isFullscreen,
                         isPlaying = isPlaying,
+                        isEnded = isEnded,
                         hasMediaItem = hasMediaItem,
                         currentTitle = currentTitle,
                         playbackSpeed = playbackSpeed,
