@@ -53,17 +53,17 @@ class MainActivity : ComponentActivity() {
 
                 Box(modifier = Modifier.fillMaxSize()) {
                     BgPlayerApp(
-                            controller = mediaController,
-                            onPlayUri = { uri, title, startPosMs ->
-                                playUri(uri, title, startPosMs)
-                            }
+                        controller = mediaController,
+                        onPlayUri = { uri, title, startPosMs ->
+                            playUri(uri, title, startPosMs)
+                        }
                     )
                     if (showSplash) {
                         Image(
-                                painter = painterResource(id = R.drawable.splash_bg),
-                                contentDescription = "Splash Screen",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                            painter = painterResource(id = R.drawable.splash_bg),
+                            contentDescription = "Splash Screen",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
@@ -77,30 +77,28 @@ class MainActivity : ComponentActivity() {
         val future = MediaController.Builder(this, sessionToken).buildAsync()
         controllerFuture = future
         future.addListener(
-                {
-                    val controller = future.get()
-                    mediaController = controller
-                    pendingUri?.let { uri ->
-                        pendingUri = null
-                        playUri(uri, resolveUriDisplayName(this, uri))
+            {
+                val controller = future.get()
+                mediaController = controller
+                pendingUri?.let { uri ->
+                    pendingUri = null
+                    playUri(uri, resolveUriDisplayName(this, uri))
+                } ?: run {
+                    val resumeOnStart =
+                        getSharedPreferences("bg_player_settings", MODE_PRIVATE)
+                            .getBoolean("resume_on_start", false)
+                    if (resumeOnStart && controller.mediaItemCount == 0) {
+                        PlaybackHistoryStore(this).getHistory().firstOrNull()?.let { last ->
+                            preparePausedUri(
+                                Uri.parse(last.uriString),
+                                last.title,
+                                last.positionMs
+                            )
+                        }
                     }
-                            ?: run {
-                                val resumeOnStart =
-                                        getSharedPreferences("bg_player_settings", MODE_PRIVATE)
-                                                .getBoolean("resume_on_start", false)
-                                if (resumeOnStart && controller.mediaItemCount == 0) {
-                                    PlaybackHistoryStore(this).getHistory().firstOrNull()?.let {
-                                            last ->
-                                        preparePausedUri(
-                                                Uri.parse(last.uriString),
-                                                last.title,
-                                                last.positionMs
-                                        )
-                                    }
-                                }
-                            }
-                },
-                MoreExecutors.directExecutor()
+                }
+            },
+            MoreExecutors.directExecutor()
         )
     }
 
@@ -132,10 +130,10 @@ class MainActivity : ComponentActivity() {
     private fun preparePausedUri(uri: Uri, title: String, startPositionMs: Long = 0L) {
         val controller = mediaController ?: return
         val mediaItem =
-                MediaItem.Builder()
-                        .setUri(uri)
-                        .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
-                        .build()
+            MediaItem.Builder()
+                .setUri(uri)
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
+                .build()
         controller.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L))
         controller.prepare()
     }
@@ -143,10 +141,10 @@ class MainActivity : ComponentActivity() {
     private fun playUri(uri: Uri, title: String, startPositionMs: Long = 0L) {
         val controller = mediaController ?: return
         val mediaItem =
-                MediaItem.Builder()
-                        .setUri(uri)
-                        .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
-                        .build()
+            MediaItem.Builder()
+                .setUri(uri)
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
+                .build()
         controller.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L))
         controller.prepare()
         controller.play()
