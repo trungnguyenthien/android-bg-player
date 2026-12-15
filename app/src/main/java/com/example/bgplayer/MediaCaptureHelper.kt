@@ -1,5 +1,6 @@
 package com.example.bgplayer
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -15,7 +16,89 @@ import android.provider.MediaStore
 import java.io.File
 import java.nio.ByteBuffer
 
+data class CapturedMediaItem(
+    val uri: Uri,
+    val name: String,
+    val isVideo: Boolean,
+    val dateAdded: Long
+)
+
 object MediaCaptureHelper {
+
+    fun queryCapturedMedia(context: Context): List<CapturedMediaItem> {
+        val items = mutableListOf<CapturedMediaItem>()
+        val resolver = context.contentResolver
+
+        // Query captured images
+        runCatching {
+            val imgProj = arrayOf(
+                MediaStore.Images.Media._ID,
+                MediaStore.Images.Media.DISPLAY_NAME,
+                MediaStore.Images.Media.DATE_ADDED
+            )
+            resolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                imgProj,
+                "${MediaStore.Images.Media.DISPLAY_NAME} LIKE ?",
+                arrayOf("DrStrange_%"),
+                "${MediaStore.Images.Media.DATE_ADDED} DESC"
+            )?.use { c ->
+                val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                val nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+                val dateCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+                while (c.moveToNext()) {
+                    val uri = ContentUris.withAppendedId(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        c.getLong(idCol)
+                    )
+                    items.add(
+                        CapturedMediaItem(
+                            uri = uri,
+                            name = c.getString(nameCol) ?: "Screenshot",
+                            isVideo = false,
+                            dateAdded = c.getLong(dateCol)
+                        )
+                    )
+                }
+            }
+        }
+
+        // Query recorded video clips
+        runCatching {
+            val vidProj = arrayOf(
+                MediaStore.Video.Media._ID,
+                MediaStore.Video.Media.DISPLAY_NAME,
+                MediaStore.Video.Media.DATE_ADDED
+            )
+            resolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                vidProj,
+                "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?",
+                arrayOf("DrStrange_Clip_%"),
+                "${MediaStore.Video.Media.DATE_ADDED} DESC"
+            )?.use { c ->
+                val idCol = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                val nameCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+                val dateCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
+                while (c.moveToNext()) {
+                    val uri = ContentUris.withAppendedId(
+                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                        c.getLong(idCol)
+                    )
+                    items.add(
+                        CapturedMediaItem(
+                            uri = uri,
+                            name = c.getString(nameCol) ?: "Clip",
+                            isVideo = true,
+                            dateAdded = c.getLong(dateCol)
+                        )
+                    )
+                }
+            }
+        }
+
+        return items.sortedByDescending { it.dateAdded }
+    }
 
     fun captureFrameToGallery(context: Context, videoUri: Uri, positionMs: Long): Boolean {
         return runCatching {

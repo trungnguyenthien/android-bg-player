@@ -7,8 +7,10 @@ import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import com.example.bgplayer.AddedFolderEntry
 import com.example.bgplayer.AddedVideoEntry
+import com.example.bgplayer.CapturedMediaItem
 import com.example.bgplayer.HistoryEntry
 import com.example.bgplayer.LibraryStore
+import com.example.bgplayer.MediaCaptureHelper
 import com.example.bgplayer.PlaybackHistoryStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +27,8 @@ data class PlayerUiState(
     val folderVideos: List<AddedVideoEntry> = emptyList(),
     val isRefreshingFolder: Boolean = false,
     val showHistoryScreen: Boolean = false,
+    val showCapturedMediaScreen: Boolean = false,
+    val capturedMediaItems: List<CapturedMediaItem> = emptyList(),
     val historyEntries: List<HistoryEntry> = emptyList(),
     val renameTarget: AddedVideoEntry? = null,
     val deleteTarget: AddedVideoEntry? = null,
@@ -55,9 +59,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { state ->
             state.copy(
                 selectedTab = tab,
-                showHistoryScreen = false
+                showHistoryScreen = false,
+                showCapturedMediaScreen = false
             )
         }
+    }
+
+    fun openCapturedMedia() {
+        val items = MediaCaptureHelper.queryCapturedMedia(getApplication())
+        _uiState.update {
+            it.copy(
+                showCapturedMediaScreen = true,
+                capturedMediaItems = items
+            )
+        }
+    }
+
+    fun closeCapturedMedia() {
+        _uiState.update { it.copy(showCapturedMediaScreen = false) }
     }
 
     fun openHistory() {
