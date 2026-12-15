@@ -15,6 +15,9 @@ import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
 import java.nio.ByteBuffer
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class CapturedMediaItem(
     val uri: Uri,
@@ -39,8 +42,16 @@ object MediaCaptureHelper {
             resolver.query(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 imgProj,
-                "${MediaStore.Images.Media.DISPLAY_NAME} LIKE ?",
-                arrayOf("DrStrange_%"),
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?"
+                } else {
+                    null
+                },
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    arrayOf("%DrStrangePlayer%")
+                } else {
+                    null
+                },
                 "${MediaStore.Images.Media.DATE_ADDED} DESC"
             )?.use { c ->
                 val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
@@ -73,8 +84,16 @@ object MediaCaptureHelper {
             resolver.query(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                 vidProj,
-                "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?",
-                arrayOf("DrStrange_Clip_%"),
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    "${MediaStore.Video.Media.RELATIVE_PATH} LIKE ?"
+                } else {
+                    null
+                },
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    arrayOf("%DrStrangePlayer%")
+                } else {
+                    null
+                },
                 "${MediaStore.Video.Media.DATE_ADDED} DESC"
             )?.use { c ->
                 val idCol = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
@@ -113,7 +132,8 @@ object MediaCaptureHelper {
                 retriever.release()
             }
 
-            val fileName = "DrStrange_${System.currentTimeMillis()}.jpg"
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val fileName = "$stamp.jpg"
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -214,7 +234,8 @@ object MediaCaptureHelper {
             muxer.release()
             extractor.release()
 
-            val fileName = "DrStrange_Clip_${System.currentTimeMillis()}.mp4"
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val fileName = "$stamp.mp4"
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
