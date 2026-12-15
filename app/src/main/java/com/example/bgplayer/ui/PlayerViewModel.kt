@@ -29,7 +29,8 @@ data class PlayerUiState(
     val renameTarget: AddedVideoEntry? = null,
     val deleteTarget: AddedVideoEntry? = null,
     val resumePromptTarget: HistoryEntry? = null,
-    val resumeOnStart: Boolean = false
+    val resumeOnStart: Boolean = false,
+    val groupPrefixLength: Int = 20
 )
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
@@ -44,7 +45,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             addedVideos = libraryStore.getVideos(),
             addedFolders = libraryStore.getFolders(),
             historyEntries = historyStore.getHistory(),
-            resumeOnStart = settingsPrefs.getBoolean(KEY_RESUME_ON_START, false)
+            resumeOnStart = settingsPrefs.getBoolean(KEY_RESUME_ON_START, false),
+            groupPrefixLength = settingsPrefs.getInt(KEY_GROUP_PREFIX_LENGTH, 20)
         )
     )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
@@ -242,7 +244,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(resumeOnStart = enabled) }
     }
 
+    fun setGroupPrefixLength(length: Int) {
+        settingsPrefs.edit().putInt(KEY_GROUP_PREFIX_LENGTH, length).apply()
+        _uiState.update { it.copy(groupPrefixLength = length) }
+    }
+
     companion object {
         private const val KEY_RESUME_ON_START = "resume_on_start"
+        private const val KEY_GROUP_PREFIX_LENGTH = "group_prefix_length"
     }
 }

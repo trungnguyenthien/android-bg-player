@@ -35,12 +35,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -82,6 +82,7 @@ import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -224,20 +225,22 @@ class MainActivity : ComponentActivity() {
                     pendingUri?.let { uri ->
                         pendingUri = null
                         playUri(uri, resolveDisplayName(uri))
-                    } ?: run {
-                        val resumeOnStart =
-                                getSharedPreferences("bg_player_settings", MODE_PRIVATE)
-                                        .getBoolean("resume_on_start", false)
-                        if (resumeOnStart && controller.mediaItemCount == 0) {
-                            PlaybackHistoryStore(this).getHistory().firstOrNull()?.let { last ->
-                                preparePausedUri(
-                                        Uri.parse(last.uriString),
-                                        last.title,
-                                        last.positionMs
-                                )
-                            }
-                        }
                     }
+                            ?: run {
+                                val resumeOnStart =
+                                        getSharedPreferences("bg_player_settings", MODE_PRIVATE)
+                                                .getBoolean("resume_on_start", false)
+                                if (resumeOnStart && controller.mediaItemCount == 0) {
+                                    PlaybackHistoryStore(this).getHistory().firstOrNull()?.let {
+                                            last ->
+                                        preparePausedUri(
+                                                Uri.parse(last.uriString),
+                                                last.title,
+                                                last.positionMs
+                                        )
+                                    }
+                                }
+                            }
                 },
                 MoreExecutors.directExecutor()
         )
@@ -449,9 +452,13 @@ fun BgPlayerApp(
         playerViewModel.closeHistory()
     }
 
-    BackHandler(enabled = !isFullscreen && !uiState.showHistoryScreen && selectedTab == 2 && selectedFolder != null) {
-        playerViewModel.closeFolder()
-    }
+    BackHandler(
+            enabled =
+                    !isFullscreen &&
+                            !uiState.showHistoryScreen &&
+                            selectedTab == 2 &&
+                            selectedFolder != null
+    ) { playerViewModel.closeFolder() }
 
     LaunchedEffect(isFullscreen, isPortraitVideo) {
         val activity = context as? ComponentActivity ?: return@LaunchedEffect
@@ -623,9 +630,7 @@ fun BgPlayerApp(
                                         ),
                                 actions = {
                                     if (historyEntries.isNotEmpty()) {
-                                        TextButton(
-                                                onClick = { playerViewModel.clearHistory() }
-                                        ) {
+                                        TextButton(onClick = { playerViewModel.clearHistory() }) {
                                             Text(
                                                     "Clear All",
                                                     color = MaterialTheme.colorScheme.primary
@@ -672,11 +677,40 @@ fun BgPlayerApp(
                                     }
                                 }
                         )
+                    } else if (selectedTab == 0) {
+                        CenterAlignedTopAppBar(
+                                title = { Text("DrStrange Player") },
+                                navigationIcon = {
+                                    IconButton(onClick = { playerViewModel.openHistory() }) {
+                                        Icon(
+                                                Icons.Default.History,
+                                                contentDescription = "History",
+                                                tint = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                },
+                                colors =
+                                        TopAppBarDefaults.topAppBarColors(
+                                                containerColor = Color(0xFF14161F),
+                                                titleContentColor = Color(0xFFF2F3F7)
+                                        ),
+                                actions = {
+                                    IconButton(
+                                            onClick = {
+                                                filePickerLauncher.launch(arrayOf("video/*"))
+                                            }
+                                    ) {
+                                        Icon(
+                                                Icons.Default.FolderOpen,
+                                                contentDescription = "Open video file",
+                                                tint = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                }
+                        )
                     } else {
                         TopAppBar(
-                                title = {
-                                    Text(if (selectedTab == 3) "History" else "DrStrange Player")
-                                },
+                                title = { Text("DrStrange Player") },
                                 colors =
                                         TopAppBarDefaults.topAppBarColors(
                                                 containerColor = Color(0xFF14161F),
@@ -829,7 +863,8 @@ fun BgPlayerApp(
                                 val dismissState =
                                         rememberSwipeToDismissBoxState(
                                                 confirmValueChange = { value ->
-                                                    if (value == SwipeToDismissBoxValue.StartToEnd) {
+                                                    if (value == SwipeToDismissBoxValue.StartToEnd
+                                                    ) {
                                                         playerViewModel.removeHistoryEntry(
                                                                 entry.uriString
                                                         )
@@ -850,11 +885,9 @@ fun BgPlayerApp(
                                                                     .background(
                                                                             MaterialTheme
                                                                                     .colorScheme
-                                                                                    .primary
-                                                                                    .copy(
-                                                                                            alpha =
-                                                                                                    0.25f
-                                                                                    )
+                                                                                    .primary.copy(
+                                                                                    alpha = 0.25f
+                                                                            )
                                                                     )
                                                                     .padding(horizontal = 16.dp),
                                                     contentAlignment = Alignment.CenterStart
@@ -1274,13 +1307,15 @@ fun BgPlayerApp(
                                     }
                                 },
                                 modifier =
-                                        Modifier.fillMaxSize().then(
-                                                if (isFullscreen)
-                                                        Modifier.padding(
-                                                                vertical = fullscreenBarHeight
-                                                        )
-                                                else Modifier
-                                        )
+                                        Modifier.fillMaxSize()
+                                                .then(
+                                                        if (isFullscreen)
+                                                                Modifier.padding(
+                                                                        vertical =
+                                                                                fullscreenBarHeight
+                                                                )
+                                                        else Modifier
+                                                )
                         )
                         if (isFullscreen) {
                             Box(
@@ -1822,25 +1857,32 @@ fun BgPlayerApp(
                                 }
                                 IconButton(
                                         onClick = {
-                                            val uri = controller.currentMediaItem?.localConfiguration?.uri
+                                            val uri =
+                                                    controller
+                                                            .currentMediaItem
+                                                            ?.localConfiguration
+                                                            ?.uri
                                             if (uri != null) {
                                                 val pos = controller.currentPosition
                                                 coroutineScope.launch {
                                                     val ok =
                                                             withContext(Dispatchers.IO) {
-                                                                MediaCaptureHelper.captureFrameToGallery(
-                                                                        context,
-                                                                        uri,
-                                                                        pos
-                                                                )
+                                                                MediaCaptureHelper
+                                                                        .captureFrameToGallery(
+                                                                                context,
+                                                                                uri,
+                                                                                pos
+                                                                        )
                                                             }
                                                     val msg =
-                                                            if (ok) "Saved screenshot to Pictures/DrStrangePlayer"
+                                                            if (ok)
+                                                                    "Saved screenshot to Pictures/DrStrangePlayer"
                                                             else "Failed to capture screenshot"
                                                     android.widget.Toast.makeText(
                                                                     context,
                                                                     msg,
-                                                                    android.widget.Toast.LENGTH_SHORT
+                                                                    android.widget.Toast
+                                                                            .LENGTH_SHORT
                                                             )
                                                             .show()
                                                 }
@@ -1855,7 +1897,11 @@ fun BgPlayerApp(
                                 }
                                 IconButton(
                                         onClick = {
-                                            val uri = controller.currentMediaItem?.localConfiguration?.uri
+                                            val uri =
+                                                    controller
+                                                            .currentMediaItem
+                                                            ?.localConfiguration
+                                                            ?.uri
                                             if (uri != null) {
                                                 if (!isRecordingClip) {
                                                     recordStartMs = controller.currentPosition
@@ -1863,7 +1909,8 @@ fun BgPlayerApp(
                                                     android.widget.Toast.makeText(
                                                                     context,
                                                                     "Recording clip started",
-                                                                    android.widget.Toast.LENGTH_SHORT
+                                                                    android.widget.Toast
+                                                                            .LENGTH_SHORT
                                                             )
                                                             .show()
                                                 } else {
@@ -1873,20 +1920,23 @@ fun BgPlayerApp(
                                                     coroutineScope.launch {
                                                         val ok =
                                                                 withContext(Dispatchers.IO) {
-                                                                    MediaCaptureHelper.trimVideoClipToGallery(
-                                                                            context,
-                                                                            uri,
-                                                                            startMs,
-                                                                            endMs
-                                                                    )
+                                                                    MediaCaptureHelper
+                                                                            .trimVideoClipToGallery(
+                                                                                    context,
+                                                                                    uri,
+                                                                                    startMs,
+                                                                                    endMs
+                                                                            )
                                                                 }
                                                         val msg =
-                                                                if (ok) "Saved clip to Movies/DrStrangePlayer"
+                                                                if (ok)
+                                                                        "Saved clip to Movies/DrStrangePlayer"
                                                                 else "Failed to save clip"
                                                         android.widget.Toast.makeText(
                                                                         context,
                                                                         msg,
-                                                                        android.widget.Toast.LENGTH_SHORT
+                                                                        android.widget.Toast
+                                                                                .LENGTH_SHORT
                                                                 )
                                                                 .show()
                                                     }
@@ -1899,7 +1949,8 @@ fun BgPlayerApp(
                                                     if (isRecordingClip) Icons.Default.Stop
                                                     else Icons.Default.FiberManualRecord,
                                             contentDescription =
-                                                    if (isRecordingClip) "Stop Recording" else "Record Clip",
+                                                    if (isRecordingClip) "Stop Recording"
+                                                    else "Record Clip",
                                             tint =
                                                     if (isRecordingClip) Color(0xFFFF3B30)
                                                     else Color.White
@@ -2067,30 +2118,36 @@ fun BgPlayerApp(
                         }
                         else -> {
                             Card(
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF181A24)),
-                                modifier = Modifier.fillMaxWidth()
+                                    colors =
+                                            CardDefaults.cardColors(
+                                                    containerColor = Color(0xFF181A24)
+                                            ),
+                                    modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Resume last video on start",
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.bodyLarge
+                                                text = "Resume last video on start",
+                                                color = Color.White,
+                                                style = MaterialTheme.typography.bodyLarge
                                         )
                                         Text(
-                                            text = "Load last played video at its saved position (paused) when opening app",
-                                            color = Color(0xFF999999),
-                                            style = MaterialTheme.typography.bodySmall
+                                                text =
+                                                        "Load last played video at its saved position (paused) when opening app",
+                                                color = Color(0xFF999999),
+                                                style = MaterialTheme.typography.bodySmall
                                         )
                                     }
                                     Spacer(Modifier.width(12.dp))
                                     androidx.compose.material3.Switch(
-                                        checked = uiState.resumeOnStart,
-                                        onCheckedChange = { playerViewModel.setResumeOnStart(it) }
+                                            checked = uiState.resumeOnStart,
+                                            onCheckedChange = {
+                                                playerViewModel.setResumeOnStart(it)
+                                            }
                                     )
                                 }
                             }
@@ -2272,13 +2329,12 @@ private fun VideoCollectionView(
                     val isExpanded = expandedGroups[prefix] ?: false
                     item(key = "group_$prefix") {
                         Card(
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1F2230)),
+                                colors =
+                                        CardDefaults.cardColors(containerColor = Color(0xFF1F2230)),
                                 modifier =
                                         Modifier.fillMaxWidth()
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .clickable {
-                                                    expandedGroups[prefix] = !isExpanded
-                                                }
+                                                .clickable { expandedGroups[prefix] = !isExpanded }
                         ) {
                             Row(
                                     modifier = Modifier.padding(12.dp),
@@ -2347,88 +2403,86 @@ private fun VideoSwipeRow(
         onRemove: ((AddedVideoEntry) -> Unit)?,
         modifier: Modifier = Modifier
 ) {
-                val dismissState =
-                        rememberSwipeToDismissBoxState(
-                                confirmValueChange = { value ->
-                                    when (value) {
-                                        SwipeToDismissBoxValue.EndToStart -> {
-                                            onRename?.invoke(video)
-                                            false
-                                        }
-                                        SwipeToDismissBoxValue.StartToEnd -> {
-                                            onRemove?.invoke(video)
-                                            false
-                                        }
-                                        SwipeToDismissBoxValue.Settled -> false
-                                    }
-                                }
-                        )
-                SwipeToDismissBox(
-                        state = dismissState,
-                        modifier = modifier,
-                        enableDismissFromStartToEnd = onRemove != null,
-                        enableDismissFromEndToStart = onRename != null,
-                        backgroundContent = {
-                            val dir = dismissState.dismissDirection
-                            val isDelete = dir == SwipeToDismissBoxValue.StartToEnd
-                            val bgColor =
-                                    if (isDelete) {
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                                    } else {
-                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
-                                    }
-                            Box(
-                                    modifier =
-                                            Modifier.fillMaxSize()
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(bgColor)
-                                                    .padding(horizontal = 16.dp),
-                                    contentAlignment =
-                                            if (isDelete) Alignment.CenterStart
-                                            else Alignment.CenterEnd
-                            ) {
-                                Icon(
-                                        imageVector =
-                                                if (isDelete) Icons.Default.Delete
-                                                else Icons.Default.Edit,
-                                        contentDescription = null,
-                                        tint =
-                                                if (isDelete) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.secondary
-                                )
+    val dismissState =
+            rememberSwipeToDismissBoxState(
+                    confirmValueChange = { value ->
+                        when (value) {
+                            SwipeToDismissBoxValue.EndToStart -> {
+                                onRename?.invoke(video)
+                                false
                             }
-                        }
-                ) {
-                    Card(
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF181A24)),
-                            modifier =
-                                    Modifier.fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable { onPlay(video) }
-                    ) {
-                        Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                    imageVector = Icons.Default.Movie,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(28.dp)
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                    text = displayTitle,
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                            )
+                            SwipeToDismissBoxValue.StartToEnd -> {
+                                onRemove?.invoke(video)
+                                false
+                            }
+                            SwipeToDismissBoxValue.Settled -> false
                         }
                     }
+            )
+    SwipeToDismissBox(
+            state = dismissState,
+            modifier = modifier,
+            enableDismissFromStartToEnd = onRemove != null,
+            enableDismissFromEndToStart = onRename != null,
+            backgroundContent = {
+                val dir = dismissState.dismissDirection
+                val isDelete = dir == SwipeToDismissBoxValue.StartToEnd
+                val bgColor =
+                        if (isDelete) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                        } else {
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
+                        }
+                Box(
+                        modifier =
+                                Modifier.fillMaxSize()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(bgColor)
+                                        .padding(horizontal = 16.dp),
+                        contentAlignment =
+                                if (isDelete) Alignment.CenterStart else Alignment.CenterEnd
+                ) {
+                    Icon(
+                            imageVector =
+                                    if (isDelete) Icons.Default.Delete else Icons.Default.Edit,
+                            contentDescription = null,
+                            tint =
+                                    if (isDelete) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.secondary
+                    )
                 }
             }
+    ) {
+        Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF181A24)),
+                modifier =
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                            onPlay(video)
+                        }
+        ) {
+            Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                        imageVector = Icons.Default.Movie,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                        text = displayTitle,
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
 
 private fun resolveUriDisplayName(context: android.content.Context, uri: Uri): String {
     if (uri.scheme == "content") {
