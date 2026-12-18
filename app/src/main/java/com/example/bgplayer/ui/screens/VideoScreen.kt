@@ -15,7 +15,6 @@ import com.example.bgplayer.ui.components.VideoCollectionView
 @Composable
 fun VideoScreen(
     videos: List<AddedVideoEntry>,
-    isGridView: Boolean,
     groupPrefixLength: Int,
     onAddVideo: () -> Unit,
     onPlay: (AddedVideoEntry) -> Unit,
@@ -35,7 +34,6 @@ fun VideoScreen(
         } else {
             VideoCollectionView(
                 videos = videos,
-                isGridView = isGridView,
                 groupPrefixLength = groupPrefixLength,
                 onPlay = onPlay,
                 onRename = onRename,

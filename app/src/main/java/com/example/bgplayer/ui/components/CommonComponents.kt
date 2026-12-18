@@ -1,12 +1,8 @@
 package com.example.bgplayer.ui.components
 
-import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
-import android.os.Build
-import android.provider.MediaStore
 import android.provider.OpenableColumns
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,17 +10,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -51,18 +44,13 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,8 +58,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.bgplayer.AddedVideoEntry
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 fun EmptyStateView(
@@ -124,51 +110,12 @@ fun EmptyStateView(
 @Composable
 fun VideoCollectionView(
     videos: List<AddedVideoEntry>,
-    isGridView: Boolean,
     groupPrefixLength: Int = 20,
     onPlay: (AddedVideoEntry) -> Unit,
     onRename: ((AddedVideoEntry) -> Unit)? = null,
     onRemove: ((AddedVideoEntry) -> Unit)? = null
 ) {
-    if (isGridView) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            gridItems(videos, key = { it.uriString }) { video ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF181A24)),
-                    modifier =
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
-                            onPlay(video)
-                        }
-                ) {
-                    Column {
-                        Box(
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .aspectRatio(16f / 9f)
-                                    .background(Color.Black)
-                        ) {
-                            VideoThumbnail(
-                                uri = Uri.parse(video.uriString),
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        Text(
-                            text = video.title,
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(8.dp)
-                        )
-                    }
-                }
-            }
-        }
-    } else if (groupPrefixLength <= 0) {
+    if (groupPrefixLength <= 0) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(videos, key = { it.uriString }) { video ->
                 VideoSwipeRow(
@@ -182,11 +129,16 @@ fun VideoCollectionView(
     } else {
         val grouped =
             remember(videos, groupPrefixLength) {
-                videos.groupBy { it.title.take(groupPrefixLength) }
+                videos.groupBy { it.title.take(groupPrefixLength) }.map { (prefix, list) ->
+                    val common =
+                        if (list.size > 1) longestCommonPrefix(list.map { it.title })
+                        else prefix
+                    Triple(prefix, common, list)
+                }
             }
         val expandedGroups = remember { mutableStateMapOf<String, Boolean>() }
         LazyColumn {
-            grouped.entries.forEachIndexed { groupIndex, (prefix, groupVideos) ->
+            grouped.forEachIndexed { groupIndex, (prefix, commonPrefix, groupVideos) ->
                 if (groupIndex > 0) {
                     item(key = "spacer_$groupIndex") {
                         Spacer(Modifier.height(8.dp))
@@ -216,7 +168,7 @@ fun VideoCollectionView(
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Text(
-                                    text = "$prefix... (${groupVideos.size})",
+                                    text = "$commonPrefix... (${groupVideos.size})",
                                     color = Color.White,
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold,
@@ -239,8 +191,9 @@ fun VideoCollectionView(
                             childIndex,
                             video
                             ->
-                            val suffix =
-                                video.title.drop(groupPrefixLength).ifEmpty { video.title }
+                            val suffix = video.title.drop(commonPrefix.length)
+                            val childDisplayTitle =
+                                if (suffix.isNotEmpty()) "...$suffix" else video.title
                             Column(modifier = Modifier.padding(start = 16.dp)) {
                                 if (childIndex > 0) {
                                     HorizontalDivider(
@@ -250,7 +203,7 @@ fun VideoCollectionView(
                                 }
                                 VideoSwipeRow(
                                     video = video,
-                                    displayTitle = "...$suffix",
+                                    displayTitle = childDisplayTitle,
                                     onPlay = onPlay,
                                     onRename = onRename,
                                     onRemove = onRemove,
@@ -348,7 +301,7 @@ private fun VideoSwipeRow(
             Row(
                 modifier =
                     if (isGroupedChild) {
-                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        Modifier.heightIn(min = 54.dp).padding(horizontal = 12.dp, vertical = 14.dp)
                     } else {
                         Modifier.padding(12.dp)
                     },
@@ -380,58 +333,6 @@ private fun VideoSwipeRow(
                     modifier = Modifier.weight(1f)
                 )
             }
-        }
-    }
-}
-
-@Composable
-fun VideoThumbnail(uri: Uri, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val thumbnail by
-        produceState<ImageBitmap?>(initialValue = null, uri) {
-            value =
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        val bmp =
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                context.contentResolver.loadThumbnail(
-                                    uri,
-                                    android.util.Size(320, 180),
-                                    null
-                                )
-                            } else {
-                                @Suppress("DEPRECATION")
-                                MediaStore.Video.Thumbnails.getThumbnail(
-                                    context.contentResolver,
-                                    ContentUris.parseId(uri),
-                                    MediaStore.Video.Thumbnails.MINI_KIND,
-                                    null
-                                )
-                            }
-                        bmp?.asImageBitmap()
-                    }.getOrNull()
-                }
-        }
-
-    val bmp = thumbnail
-    if (bmp != null) {
-        Image(
-            bitmap = bmp,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = modifier
-        )
-    } else {
-        Box(
-            modifier = modifier.background(Color(0xFF101218)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Movie,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                modifier = Modifier.size(32.dp)
-            )
         }
     }
 }
@@ -518,6 +419,22 @@ fun formatDuration(durationMs: Long): String {
     } else {
         String.format(Locale.US, "%02d:%02d", minutes, seconds)
     }
+}
+
+internal fun longestCommonPrefix(titles: List<String>): String {
+    if (titles.isEmpty()) return ""
+    var prefix = titles.first()
+    for (i in 1 until titles.size) {
+        val title = titles[i]
+        var len = 0
+        val maxLen = minOf(prefix.length, title.length)
+        while (len < maxLen && prefix[len] == title[len]) {
+            len++
+        }
+        prefix = prefix.substring(0, len)
+        if (prefix.isEmpty()) break
+    }
+    return prefix
 }
 
 fun resolveUriDisplayName(context: Context, uri: Uri): String {

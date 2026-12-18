@@ -16,11 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Movie
@@ -87,7 +85,6 @@ fun BgPlayerApp(
     val context = LocalContext.current
     val uiState by playerViewModel.uiState.collectAsStateWithLifecycle()
     val selectedTab = uiState.selectedTab
-    val isGridView = uiState.isGridView
     val isFullscreen = uiState.isFullscreen
     val addedVideos = uiState.addedVideos
     val addedFolders = uiState.addedFolders
@@ -280,7 +277,6 @@ fun BgPlayerApp(
             if (!isFullscreen) {
                 BgPlayerTopBar(
                     selectedTab = selectedTab,
-                    isGridView = isGridView,
                     showCapturedMediaScreen = uiState.showCapturedMediaScreen,
                     showHistoryScreen = uiState.showHistoryScreen,
                     hasHistory = historyEntries.isNotEmpty(),
@@ -291,7 +287,6 @@ fun BgPlayerApp(
                     onCloseHistory = { playerViewModel.closeHistory() },
                     onClearHistory = { playerViewModel.clearHistory() },
                     onCloseFolder = { playerViewModel.closeFolder() },
-                    onToggleGridView = { playerViewModel.toggleGridView() },
                     onOpenHistory = { playerViewModel.openHistory() },
                     onOpenFilePicker = { filePickerLauncher.launch(arrayOf("video/*")) },
                     onOpenFolderPicker = { folderPickerLauncher.launch(null) }
@@ -358,7 +353,6 @@ fun BgPlayerApp(
                 selectedTab == 1 -> {
                     VideoScreen(
                         videos = addedVideos,
-                        isGridView = isGridView,
                         groupPrefixLength = uiState.groupPrefixLength,
                         onAddVideo = { filePickerLauncher.launch(arrayOf("video/*")) },
                         onPlay = { entry ->
@@ -374,7 +368,6 @@ fun BgPlayerApp(
                         selectedFolder = selectedFolder,
                         folderVideos = folderVideos,
                         isRefreshingFolder = isRefreshingFolder,
-                        isGridView = isGridView,
                         groupPrefixLength = uiState.groupPrefixLength,
                         onAddFolder = { folderPickerLauncher.launch(null) },
                         onOpenFolder = { folder -> playerViewModel.openFolder(folder) },
@@ -430,7 +423,6 @@ fun BgPlayerApp(
 @Composable
 private fun BgPlayerTopBar(
     selectedTab: Int,
-    isGridView: Boolean,
     showCapturedMediaScreen: Boolean,
     showHistoryScreen: Boolean,
     hasHistory: Boolean,
@@ -439,7 +431,6 @@ private fun BgPlayerTopBar(
     onCloseHistory: () -> Unit,
     onClearHistory: () -> Unit,
     onCloseFolder: () -> Unit,
-    onToggleGridView: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenFilePicker: () -> Unit,
     onOpenFolderPicker: () -> Unit
@@ -505,19 +496,7 @@ private fun BgPlayerTopBar(
                         )
                     }
                 },
-                colors = barColors,
-                actions = {
-                    IconButton(onClick = onToggleGridView) {
-                        Icon(
-                            imageVector =
-                                if (isGridView) Icons.AutoMirrored.Filled.ViewList
-                                else Icons.Default.GridView,
-                            contentDescription =
-                                if (isGridView) "Switch to list" else "Switch to grid",
-                            tint = MaterialTheme.colorScheme.secondary
-                        )
-                    }
-                }
+                colors = barColors
             )
         }
         selectedTab == 0 -> {
@@ -556,16 +535,6 @@ private fun BgPlayerTopBar(
                                     Icons.Default.LibraryAdd,
                                     contentDescription = "Add Video",
                                     tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            IconButton(onClick = onToggleGridView) {
-                                Icon(
-                                    imageVector =
-                                        if (isGridView) Icons.AutoMirrored.Filled.ViewList
-                                        else Icons.Default.GridView,
-                                    contentDescription =
-                                        if (isGridView) "Switch to list" else "Switch to grid",
-                                    tint = MaterialTheme.colorScheme.secondary
                                 )
                             }
                         }

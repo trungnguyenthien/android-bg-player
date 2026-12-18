@@ -48,7 +48,6 @@ fun FolderScreen(
     selectedFolder: AddedFolderEntry?,
     folderVideos: List<AddedVideoEntry>,
     isRefreshingFolder: Boolean,
-    isGridView: Boolean,
     groupPrefixLength: Int,
     onAddFolder: () -> Unit,
     onOpenFolder: (AddedFolderEntry) -> Unit,
@@ -157,7 +156,6 @@ fun FolderScreen(
                 } else {
                     VideoCollectionView(
                         videos = folderVideos,
-                        isGridView = isGridView,
                         groupPrefixLength = groupPrefixLength,
                         onPlay = onPlay,
                         onRename = onRename,

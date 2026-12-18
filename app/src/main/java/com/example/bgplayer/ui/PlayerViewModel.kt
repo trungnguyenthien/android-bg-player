@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.update
 
 data class PlayerUiState(
     val selectedTab: Int = 0,
-    val isGridView: Boolean = false,
     val isFullscreen: Boolean = false,
     val addedVideos: List<AddedVideoEntry> = emptyList(),
     val addedFolders: List<AddedFolderEntry> = emptyList(),
@@ -90,10 +89,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun closeHistory() {
         _uiState.update { it.copy(showHistoryScreen = false) }
-    }
-
-    fun toggleGridView() {
-        _uiState.update { it.copy(isGridView = !it.isGridView) }
     }
 
     fun setFullscreen(fullscreen: Boolean) {
