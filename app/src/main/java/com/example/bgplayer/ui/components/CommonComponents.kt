@@ -113,7 +113,8 @@ fun VideoCollectionView(
     groupPrefixLength: Int = 20,
     onPlay: (AddedVideoEntry) -> Unit,
     onRename: ((AddedVideoEntry) -> Unit)? = null,
-    onRemove: ((AddedVideoEntry) -> Unit)? = null
+    onRemove: ((AddedVideoEntry) -> Unit)? = null,
+    onRemoveGroup: ((String, List<AddedVideoEntry>) -> Unit)? = null
 ) {
     if (groupPrefixLength <= 0) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -147,42 +148,80 @@ fun VideoCollectionView(
                 if (groupVideos.size > 1) {
                     val isExpanded = expandedGroups[prefix] ?: false
                     item(key = "group_$prefix") {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF1F2230)),
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        expandedGroups[prefix] = !isExpanded
+                        val groupDismissState =
+                            rememberSwipeToDismissBoxState(
+                                confirmValueChange = { value ->
+                                    if (value == SwipeToDismissBoxValue.StartToEnd) {
+                                        onRemoveGroup?.invoke(commonPrefix, groupVideos)
+                                        false
+                                    } else {
+                                        false
                                     }
+                                }
+                            )
+                        SwipeToDismissBox(
+                            state = groupDismissState,
+                            enableDismissFromStartToEnd = onRemoveGroup != null,
+                            enableDismissFromEndToStart = false,
+                            backgroundContent = {
+                                Box(
+                                    modifier =
+                                        Modifier.fillMaxSize()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                MaterialTheme.colorScheme.primary.copy(
+                                                    alpha = 0.25f
+                                                )
+                                            )
+                                            .padding(horizontal = 16.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Delete group",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
                         ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Card(
+                                colors =
+                                    CardDefaults.cardColors(containerColor = Color(0xFF1F2230)),
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            expandedGroups[prefix] = !isExpanded
+                                        }
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Folder,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = "$commonPrefix... (${groupVideos.size})",
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Icon(
-                                    imageVector =
-                                        if (isExpanded) Icons.Default.ExpandLess
-                                        else Icons.Default.ExpandMore,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Folder,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        text = "$commonPrefix... (${groupVideos.size})",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector =
+                                            if (isExpanded) Icons.Default.ExpandLess
+                                            else Icons.Default.ExpandMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
                             }
                         }
                     }

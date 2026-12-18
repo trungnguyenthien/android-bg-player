@@ -17,6 +17,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+data class GroupDeleteTarget(
+    val groupTitle: String,
+    val videos: List<AddedVideoEntry>,
+    val deletePhysically: Boolean
+)
+
 data class PlayerUiState(
     val selectedTab: Int = 0,
     val isFullscreen: Boolean = false,
@@ -31,6 +37,8 @@ data class PlayerUiState(
     val historyEntries: List<HistoryEntry> = emptyList(),
     val renameTarget: AddedVideoEntry? = null,
     val deleteTarget: AddedVideoEntry? = null,
+    val removeFolderTarget: AddedFolderEntry? = null,
+    val deleteGroupTarget: GroupDeleteTarget? = null,
     val resumePromptTarget: HistoryEntry? = null,
     val resumeOnStart: Boolean = false,
     val groupPrefixLength: Int = 20
@@ -110,9 +118,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(addedFolders = libraryStore.getFolders()) }
     }
 
-    fun removeFolder(treeUriString: String) {
-        libraryStore.removeFolder(treeUriString)
-        _uiState.update { it.copy(addedFolders = libraryStore.getFolders()) }
+    fun requestRemoveFolder(folder: AddedFolderEntry) {
+        _uiState.update { it.copy(removeFolderTarget = folder) }
+    }
+
+    fun dismissRemoveFolder() {
+        _uiState.update { it.copy(removeFolderTarget = null) }
+    }
+
+    fun confirmRemoveFolder() {
+        val target = _uiState.value.removeFolderTarget ?: return
+        libraryStore.removeFolder(target.treeUriString)
+        _uiState.update {
+            it.copy(
+                addedFolders = libraryStore.getFolders(),
+                removeFolderTarget = null
+            )
+        }
     }
 
     fun openFolder(folder: AddedFolderEntry) {
@@ -221,6 +243,72 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             Toast.makeText(app, "Cannot delete this file", Toast.LENGTH_SHORT).show()
         }
         _uiState.update { it.copy(deleteTarget = null) }
+    }
+
+    fun requestRemoveVideoGroup(
+        groupTitle: String,
+        videos: List<AddedVideoEntry>,
+        deletePhysically: Boolean
+    ) {
+        _uiState.update {
+            it.copy(
+                deleteGroupTarget =
+                    GroupDeleteTarget(
+                        groupTitle = groupTitle,
+                        videos = videos,
+                        deletePhysically = deletePhysically
+                    )
+            )
+        }
+    }
+
+    fun dismissDeleteGroup() {
+        _uiState.update { it.copy(deleteGroupTarget = null) }
+    }
+
+    fun confirmDeleteGroup() {
+        val target = _uiState.value.deleteGroupTarget ?: return
+        val app = getApplication<Application>()
+        if (target.deletePhysically) {
+            var deletedCount = 0
+            target.videos.forEach { video ->
+                val uri = Uri.parse(video.uriString)
+                val deleted =
+                    runCatching {
+                        DocumentsContract.deleteDocument(app.contentResolver, uri)
+                    }.getOrDefault(false)
+                if (deleted) {
+                    libraryStore.removeVideo(video.uriString)
+                    historyStore.removeEntry(video.uriString)
+                    deletedCount++
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    addedVideos = libraryStore.getVideos(),
+                    historyEntries = historyStore.getHistory()
+                )
+            }
+            reloadActiveFolder()
+            val msg =
+                when (deletedCount) {
+                    0 -> "Cannot delete files"
+                    target.videos.size -> "Deleted $deletedCount files"
+                    else -> "Deleted $deletedCount of ${target.videos.size} files"
+                }
+            Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
+        } else {
+            target.videos.forEach { video ->
+                libraryStore.removeVideo(video.uriString)
+            }
+            _uiState.update { it.copy(addedVideos = libraryStore.getVideos()) }
+            Toast.makeText(
+                app,
+                "Removed ${target.videos.size} videos from list",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        _uiState.update { it.copy(deleteGroupTarget = null) }
     }
 
     fun requestPlay(

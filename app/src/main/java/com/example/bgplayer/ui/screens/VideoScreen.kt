@@ -20,6 +20,7 @@ fun VideoScreen(
     onPlay: (AddedVideoEntry) -> Unit,
     onRename: (AddedVideoEntry) -> Unit,
     onRemove: (AddedVideoEntry) -> Unit,
+    onRemoveGroup: (String, List<AddedVideoEntry>) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize().padding(16.dp)) {
@@ -37,7 +38,8 @@ fun VideoScreen(
                 groupPrefixLength = groupPrefixLength,
                 onPlay = onPlay,
                 onRename = onRename,
-                onRemove = onRemove
+                onRemove = onRemove,
+                onRemoveGroup = onRemoveGroup
             )
         }
     }

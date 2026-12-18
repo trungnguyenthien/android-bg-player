@@ -51,11 +51,12 @@ fun FolderScreen(
     groupPrefixLength: Int,
     onAddFolder: () -> Unit,
     onOpenFolder: (AddedFolderEntry) -> Unit,
-    onRemoveFolder: (String) -> Unit,
+    onRemoveFolder: (AddedFolderEntry) -> Unit,
     onRefreshFolder: () -> Unit,
     onPlay: (AddedVideoEntry) -> Unit,
     onRename: (AddedVideoEntry) -> Unit,
     onDelete: (AddedVideoEntry) -> Unit,
+    onDeleteGroup: (String, List<AddedVideoEntry>) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize().padding(16.dp)) {
@@ -75,8 +76,8 @@ fun FolderScreen(
                             rememberSwipeToDismissBoxState(
                                 confirmValueChange = { value ->
                                     if (value == SwipeToDismissBoxValue.StartToEnd) {
-                                        onRemoveFolder(folder.treeUriString)
-                                        true
+                                        onRemoveFolder(folder)
+                                        false
                                     } else {
                                         false
                                     }
@@ -159,7 +160,8 @@ fun FolderScreen(
                         groupPrefixLength = groupPrefixLength,
                         onPlay = onPlay,
                         onRename = onRename,
-                        onRemove = onDelete
+                        onRemove = onDelete,
+                        onRemoveGroup = onDeleteGroup
                     )
                 }
             }

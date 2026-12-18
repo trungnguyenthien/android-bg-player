@@ -64,6 +64,8 @@ import androidx.media3.common.VideoSize
 import androidx.media3.session.MediaController
 import com.example.bgplayer.AddedFolderEntry
 import com.example.bgplayer.ui.components.DeleteFileDialog
+import com.example.bgplayer.ui.components.DeleteVideoGroupDialog
+import com.example.bgplayer.ui.components.RemoveFolderDialog
 import com.example.bgplayer.ui.components.RenameFileDialog
 import com.example.bgplayer.ui.components.ResumePlaybackDialog
 import com.example.bgplayer.ui.components.resolveUriDisplayName
@@ -359,7 +361,14 @@ fun BgPlayerApp(
                             requestPlay(Uri.parse(entry.uriString), entry.title)
                         },
                         onRename = { entry -> playerViewModel.requestRename(entry) },
-                        onRemove = { entry -> playerViewModel.removeVideoFromList(entry.uriString) }
+                        onRemove = { entry -> playerViewModel.removeVideoFromList(entry.uriString) },
+                        onRemoveGroup = { title, videos ->
+                            playerViewModel.requestRemoveVideoGroup(
+                                title,
+                                videos,
+                                deletePhysically = false
+                            )
+                        }
                     )
                 }
                 selectedTab == 2 -> {
@@ -371,13 +380,20 @@ fun BgPlayerApp(
                         groupPrefixLength = uiState.groupPrefixLength,
                         onAddFolder = { folderPickerLauncher.launch(null) },
                         onOpenFolder = { folder -> playerViewModel.openFolder(folder) },
-                        onRemoveFolder = { uri -> playerViewModel.removeFolder(uri) },
+                        onRemoveFolder = { folder -> playerViewModel.requestRemoveFolder(folder) },
                         onRefreshFolder = { playerViewModel.reloadActiveFolder() },
                         onPlay = { entry ->
                             requestPlay(Uri.parse(entry.uriString), entry.title)
                         },
                         onRename = { entry -> playerViewModel.requestRename(entry) },
-                        onDelete = { entry -> playerViewModel.requestDelete(entry) }
+                        onDelete = { entry -> playerViewModel.requestDelete(entry) },
+                        onDeleteGroup = { title, videos ->
+                            playerViewModel.requestRemoveVideoGroup(
+                                title,
+                                videos,
+                                deletePhysically = true
+                            )
+                        }
                     )
                 }
                 else -> {
@@ -413,6 +429,24 @@ fun BgPlayerApp(
                     entry = target,
                     onConfirm = { playerViewModel.confirmDelete() },
                     onDismiss = { playerViewModel.dismissDelete() }
+                )
+            }
+
+            uiState.removeFolderTarget?.let { folder ->
+                RemoveFolderDialog(
+                    folder = folder,
+                    onConfirm = { playerViewModel.confirmRemoveFolder() },
+                    onDismiss = { playerViewModel.dismissRemoveFolder() }
+                )
+            }
+
+            uiState.deleteGroupTarget?.let { group ->
+                DeleteVideoGroupDialog(
+                    groupTitle = group.groupTitle,
+                    count = group.videos.size,
+                    deletePhysically = group.deletePhysically,
+                    onConfirm = { playerViewModel.confirmDeleteGroup() },
+                    onDismiss = { playerViewModel.dismissDeleteGroup() }
                 )
             }
         }

@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.example.bgplayer.AddedFolderEntry
 import com.example.bgplayer.AddedVideoEntry
 import com.example.bgplayer.HistoryEntry
 
@@ -85,6 +86,69 @@ fun DeleteFileDialog(
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text("Delete", color = MaterialTheme.colorScheme.primary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun RemoveFolderDialog(
+    folder: AddedFolderEntry,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Remove Folder") },
+        text = {
+            Text(
+                "Remove \"${folder.name}\" from the folder list? Files on your device will not be deleted."
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("Remove", color = MaterialTheme.colorScheme.primary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun DeleteVideoGroupDialog(
+    groupTitle: String,
+    count: Int,
+    deletePhysically: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (deletePhysically) "Delete Video Group" else "Remove Video Group") },
+        text = {
+            Text(
+                if (deletePhysically) {
+                    "Delete $count videos in \"$groupTitle...\" permanently from device storage?"
+                } else {
+                    "Remove $count videos in \"$groupTitle...\" from your video list?"
+                }
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    if (deletePhysically) "Delete" else "Remove",
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
         },
         dismissButton = {
